@@ -140,7 +140,7 @@ Marker includes a built-in interactive web viewer (no extra dependencies require
 marker_gui --port 8000
 ```
 
-Then open `http://localhost:8000` in your browser (pass `--streamlit` if you want the legacy Streamlit UI).
+Then open `http://localhost:8000` in your browser.
 
 ## Convert a single file
 
@@ -438,10 +438,10 @@ Processors and renderers can be directly passed into the base `PDFConverter`, so
 
 ## API server & Viewer
 
-You can run the Marker FastAPI server and interactive viewer like this:
+Install the `server` extra to run the Marker FastAPI server with the interactive viewer.
 
 ```shell
-pip install -U uvicorn fastapi python-multipart
+pip install -U "marker-pdf[server]"
 marker_server --port 8001
 ```
 
