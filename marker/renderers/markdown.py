@@ -42,6 +42,8 @@ def get_formatted_table_text(element):
         if isinstance(content, NavigableString):
             stripped = content.strip()
             if stripped:
+                # Preserve literal backslashes through Markdown inline parsing.
+                stripped = re.sub(r"(?<!\\)(\\+)(?=\|)", r"\1\1", stripped)
                 text.append(escape_dollars(stripped))
         elif content.name == "br":
             text.append("<br>")
@@ -162,7 +164,7 @@ class Markdownify(MarkdownConverter):
                 value = (
                     get_formatted_table_text(cell)
                     .replace("\n", " ")
-                    .replace("|", " ")
+                    .replace("|", r"\|")
                     .strip()
                 )
                 rowspan = int(cell.get("rowspan", 1))
