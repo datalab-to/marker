@@ -5,6 +5,23 @@ from marker.schema import BlockTypes
 from marker.schema.blocks import TableCell
 
 
+@pytest.mark.cpu
+def test_markdown_renderer_preserves_pipes_in_table_cells():
+    html = r"""
+    <table>
+      <tr><th>Expression | pattern</th><th>Result</th></tr>
+      <tr><td><code>A||B</code></td><td>pass</td></tr>
+      <tr><td>a\|b</td><td>literal backslash</td></tr>
+    </table>
+    """
+
+    markdown = MarkdownRenderer().md_cls.convert(html)
+
+    assert r"Expression \| pattern" in markdown
+    assert r"<code>A\|\|B</code>" in markdown
+    assert r"a\\\|b" in markdown
+
+
 @pytest.mark.config({"page_range": [0], "disable_ocr": True})
 def test_markdown_renderer(pdf_document):
     renderer = MarkdownRenderer()
