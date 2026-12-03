@@ -728,7 +728,7 @@ footer{padding:18px 24px;border-top:var(--hairline) solid var(--rule);display:fl
  <div class="brand"><img class="mark" src="data:image/png;base64,__LOGO__" alt="Datalab">Datalab<span class="sep">/</span><span class="prod">Marker</span></div>
  <span class="ver" id="ver"></span><span class="ver" id="dev" hidden></span>
  <div class="sp"></div>
- <nav><a href="/docs" id="apidocs" target="_blank" rel="noopener" hidden>API Docs</a><a href="https://github.com/datalab-to/marker" target="_blank" rel="noopener">GitHub</a><a href="https://documentation.datalab.to" target="_blank" rel="noopener">Docs</a><a class="cta" href="https://www.datalab.to/?utm_source=marker-viewer" target="_blank" rel="noopener">Try Chandra on Datalab</a></nav>
+ <nav><a href="/docs" id="apidocs" target="_blank" rel="noopener" hidden>API Docs</a><a href="https://github.com/datalab-to/marker" target="_blank" rel="noopener">GitHub</a><a href="https://docs.datalab.to" target="_blank" rel="noopener">Docs</a><a class="cta" href="https://www.datalab.to/?utm_source=marker-viewer" target="_blank" rel="noopener">Try Chandra on Datalab</a></nav>
 </div>
 <div class="wrap">
 <aside>
