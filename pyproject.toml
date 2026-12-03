@@ -35,6 +35,7 @@ dependencies = [
 
 [project.urls]
 Repository = "https://github.com/datalab-to/marker"
+Community = "https://www.datalab.to/community?utm_source=pypi-marker-pdf&utm_medium=project-urls"
 
 [project.optional-dependencies]
 full = [
