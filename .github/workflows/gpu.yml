@@ -1,14 +1,13 @@
-# GPU tests on our self-hosted t4_gpu runner. Outside code never reaches it unreviewed:
-#   - every push to master runs them;
-#   - for a pull request, someone with write access starts them after reviewing the code:
-#       gh workflow run gpu.yml -f pr=<number> -f sha=<full head commit you reviewed>
-#     or Actions > GPU tests > Run workflow, on master.
-# GitHub lets only people with write access start a manual run, and a run started on master uses
-# this file as it is on master, so a pull request can't change what runs here. The run refuses a
-# commit that isn't the PR's current head, tests exactly that commit, and posts a `gpu-tests`
+# GPU tests on our self-hosted t4_gpu runner. They run automatically on pushes to master and on
+# pull requests from branches in this repo, which only people with write access can push.
+# A fork's pull request skips them. Someone with write access starts them after reviewing the code:
+#     gh workflow run gpu.yml -f pr=<number> -f sha=<full head commit you reviewed>
+#   or Actions > GPU tests > Run workflow, on master.
+# That run uses this file as it is on master, so the pull request can't change what runs. It refuses
+# a commit that isn't the PR's current head, tests exactly that commit, and posts a `gpu-tests`
 # status on it.
-# The t4_gpu runner group should accept only this file on master (org setting), so a workflow
-# that a pull request adds can't use the runner either.
+# A fork could edit this file to drop the skip, so the org requires approval before any outside
+# contributor's workflows run: check changes under .github/ before approving.
 #
 # Copied from datalab-to/.github's workflow-templates/gpu.yml. Keep the `target` and `report`
 # jobs as they are; they decide which commit runs on the GPU machine.
@@ -17,6 +16,7 @@ name: GPU tests
 on:
   push:
     branches: [master]
+  pull_request:
   workflow_dispatch:
     inputs:
       pr:
@@ -29,8 +29,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: gpu-${{ inputs.pr || github.sha }}
-  cancel-in-progress: false
+  group: gpu-${{ inputs.pr || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # T4 (Turing) lacks bf16: vllm refuses to start with the default dtype.
@@ -38,6 +38,8 @@ env:
 
 jobs:
   target:
+    # A fork's pull request skips every job here; they all need this one.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -109,8 +111,8 @@ jobs:
 
       - name: Run tests
         env:
-          # Only master's own code gets the token; a pull request's run downloads without it.
-          HF_TOKEN: ${{ github.event_name == 'push' && secrets.HF_TOKEN || '' }}
+          # Not for a run started on a fork's pull request: it downloads without the token.
+          HF_TOKEN: ${{ github.event_name != 'workflow_dispatch' && secrets.HF_TOKEN || '' }}
         run: uv run pytest
 
   cli:
