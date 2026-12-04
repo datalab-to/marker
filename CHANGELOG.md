@@ -1,8 +1,5 @@
 # Changelog
 
-Releases before October 2026 are summarized in one line each. Their full notes are on the
-[GitHub releases page](https://github.com/datalab-to/marker/releases).
-
 ## 2.2.1 - 2026-11-27
 
 Changed:
