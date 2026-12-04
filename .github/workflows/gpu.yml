@@ -1,0 +1,175 @@
+# GPU tests on our self-hosted t4_gpu runner. Outside code never reaches it unreviewed:
+#   - every push to master runs them;
+#   - for a pull request, someone with write access starts them after reviewing the code:
+#       gh workflow run gpu.yml -f pr=<number> -f sha=<full head commit you reviewed>
+#     or Actions > GPU tests > Run workflow, on master.
+# GitHub lets only people with write access start a manual run, and a run started on master uses
+# this file as it is on master, so a pull request can't change what runs here. The run refuses a
+# commit that isn't the PR's current head, tests exactly that commit, and posts a `gpu-tests`
+# status on it.
+# The t4_gpu runner group should accept only this file on master (org setting), so a workflow
+# that a pull request adds can't use the runner either.
+#
+# Copied from datalab-to/.github's workflow-templates/gpu.yml. Keep the `target` and `report`
+# jobs as they are; they decide which commit runs on the GPU machine.
+name: GPU tests
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number"
+        required: true
+      sha:
+        description: "The PR's head commit you reviewed (full SHA)"
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: gpu-${{ inputs.pr || github.sha }}
+  cancel-in-progress: false
+
+env:
+  # T4 (Turing) lacks bf16: vllm refuses to start with the default dtype.
+  VLLM_DTYPE: float16
+
+jobs:
+  target:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+      statuses: write
+    outputs:
+      sha: ${{ steps.target.outputs.sha }}
+    steps:
+      - id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$GITHUB_REF" != refs/heads/master ]; then
+            echo "::error::Start this workflow on master, so its own code is the reviewed version."
+            exit 1
+          fi
+          if ! [[ "$PR" =~ ^[0-9]+$ ]]; then
+            echo "::error::pr must be a pull request number."
+            exit 1
+          fi
+          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be the full 40-character commit SHA."
+            exit 1
+          fi
+          read -r state head < <(gh api "repos/$GH_REPO/pulls/$PR" --jq '"\(.state) \(.head.sha)"')
+          if [ "$state" != open ]; then
+            echo "::error::Pull request #$PR is $state."
+            exit 1
+          fi
+          if [ "$head" != "$SHA" ]; then
+            echo "::error::#$PR's head is $head, not $SHA. Review the new commits, then start a run with the new SHA."
+            exit 1
+          fi
+          gh api "repos/$GH_REPO/statuses/$SHA" -f state=pending -f context=gpu-tests \
+            -f target_url="$RUN_URL" -f description="Started by $GITHUB_ACTOR" > /dev/null
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+  pytest:
+    needs: target
+    runs-on: t4_gpu
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.target.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install apt requirements
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpango-1.0-0 libharfbuzz0b libpangoft2-1.0-0 libgdk-pixbuf-2.0-0 libcairo2 libffi-dev shared-mime-info
+
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+
+      - name: Install
+        run: |
+          uv python install 3.11
+          uv sync --frozen --group dev --extra full
+
+      - name: Run tests
+        env:
+          # Only master's own code gets the token; a pull request's run downloads without it.
+          HF_TOKEN: ${{ github.event_name == 'push' && secrets.HF_TOKEN || '' }}
+        run: uv run pytest
+
+  cli:
+    needs: target
+    runs-on: t4_gpu
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.target.outputs.sha }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+
+      - name: Install
+        run: |
+          uv python install 3.11
+          uv sync --frozen --group dev --extra full
+
+      - name: Download benchmark data
+        run: |
+          wget -O benchmark_data.zip "https://drive.google.com/uc?export=download&id=1NHrdYatR1rtqs2gPVfdvO0BAvocH8CJi"
+          unzip -o benchmark_data.zip
+
+      - name: Test single script
+        run: uv run marker_single benchmark_data/pdfs/switch_trans.pdf --page_range 0
+      - name: Test convert script
+        run: uv run marker benchmark_data/pdfs --max_files 1 --page_range 0
+      - name: Test convert script with multiple workers
+        run: uv run marker benchmark_data/pdfs --max_files 2 --page_range 0-5
+      - name: Test llm option
+        run: |
+          uv run marker_single benchmark_data/pdfs/switch_trans.pdf --page_range 0 --use_llm > output.txt || echo "Command failed but continuing"
+          if ! grep -q "UserWarning" output.txt; then
+            echo "Success: No UserWarning found"
+            exit 0
+          else
+            echo "Error: UserWarning found in output"
+            exit 1
+          fi
+
+  report:
+    needs: [target, pytest, cli]
+    if: always() && github.event_name == 'workflow_dispatch' && needs.target.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ needs.target.outputs.sha }}
+          PYTEST: ${{ needs.pytest.result }}
+          CLI: ${{ needs.cli.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$PYTEST" = success ] && [ "$CLI" = success ]; then state=success; else state=failure; fi
+          gh api "repos/$GH_REPO/statuses/$SHA" -f state=$state -f context=gpu-tests \
+            -f target_url="$RUN_URL" -f description="pytest: $PYTEST, CLI: $CLI" > /dev/null
