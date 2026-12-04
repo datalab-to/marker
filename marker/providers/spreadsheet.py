@@ -60,21 +60,8 @@ class SpreadSheetProvider(PdfProvider):
 
     def convert_xlsx_to_pdf(self, filepath: str):
         from weasyprint import CSS, HTML
-        from openpyxl import load_workbook
 
-        html = ""
-        workbook = load_workbook(filepath)
-        if workbook is not None:
-            for sheet_name in workbook.sheetnames:
-                sheet = workbook[sheet_name]
-                escaped_sheet = html_lib.escape(str(sheet_name))
-                html += (
-                    f"<div><h1>{escaped_sheet}</h1>"
-                    + self._excel_to_html_table(sheet)
-                    + "</div>"
-                )
-        else:
-            raise ValueError("Invalid XLSX file")
+        html = self._xlsx_to_html(filepath)
 
         # We convert the HTML into a PDF
         HTML(
@@ -83,6 +70,30 @@ class SpreadSheetProvider(PdfProvider):
         ).write_pdf(
             self.temp_pdf_path, stylesheets=[CSS(string=css), self.get_font_css()]
         )
+
+    def _xlsx_to_html(self, filepath: str) -> str:
+        from openpyxl import load_workbook
+
+        # Read the values Excel last calculated, which is what the sheet displays. The
+        # default mode returns a formula cell's formula ("=SUM(B2:B9)") instead.
+        workbook = load_workbook(filepath, data_only=True)
+        # A workbook that was never calculated (e.g. written by a library) has no cached
+        # values; fall back to the formula for those cells rather than dropping them.
+        formula_workbook = load_workbook(filepath)
+
+        html = ""
+        if workbook is not None:
+            for sheet_name in workbook.sheetnames:
+                sheet = workbook[sheet_name]
+                escaped_sheet = html_lib.escape(str(sheet_name))
+                html += (
+                    f"<div><h1>{escaped_sheet}</h1>"
+                    + self._excel_to_html_table(sheet, formula_workbook[sheet_name])
+                    + "</div>"
+                )
+        else:
+            raise ValueError("Invalid XLSX file")
+        return html
 
     @staticmethod
     def _get_merged_cell_ranges(sheet):
@@ -96,7 +107,14 @@ class SpreadSheetProvider(PdfProvider):
             }
         return merged_info
 
-    def _excel_to_html_table(self, sheet):
+    @staticmethod
+    def _cell_html(cell, formula_sheet=None) -> str:
+        value = cell.value
+        if value is None and formula_sheet is not None:
+            value = formula_sheet.cell(row=cell.row, column=cell.column).value
+        return html_lib.escape(str(value)) if value is not None else ""
+
+    def _excel_to_html_table(self, sheet, formula_sheet=None):
         merged_cells = self._get_merged_cell_ranges(sheet)
 
         html = "<table>"
@@ -120,19 +138,11 @@ class SpreadSheetProvider(PdfProvider):
                                 skip_cells.add((r, c))
 
                     # Add merged cell with rowspan/colspan
-                    value = (
-                        html_lib.escape(str(cell.value))
-                        if cell.value is not None
-                        else ""
-                    )
+                    value = self._cell_html(cell, formula_sheet)
                     html += f'<td rowspan="{merge_info["rowspan"]}" colspan="{merge_info["colspan"]}">{value}'
                 else:
                     # Regular cell
-                    value = (
-                        html_lib.escape(str(cell.value))
-                        if cell.value is not None
-                        else ""
-                    )
+                    value = self._cell_html(cell, formula_sheet)
                     html += f"<td>{value}"
 
                 html += "</td>"
