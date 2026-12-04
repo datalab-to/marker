@@ -17,6 +17,15 @@ on:
   push:
     branches: [master]
   pull_request:
+    # Skip pull requests that change only these files. Pushes to the default branch still run
+    # everything. Remove this if gpu-tests becomes a required check: a skipped check leaves the
+    # pull request waiting.
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/pull_request_template.md"
   workflow_dispatch:
     inputs:
       pr:
