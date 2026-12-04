@@ -195,10 +195,10 @@ class PowerPointProvider(PdfProvider):
                     list_type = current_list_type
                     html_parts.append(f"<{list_type}>")
 
-                # Build the bullet (li) text from all runs in the paragraph
-                p_text = "".join(run.text for run in paragraph.runs)
-                if p_text:
-                    html_parts.append(f"<li>{self._escape_html(p_text)}</li>")
+                # Build the bullet (li) text from the whole paragraph
+                p_html = self._paragraph_html(paragraph.text)
+                if p_html:
+                    html_parts.append(f"<li>{p_html}</li>")
 
             else:
                 # If we were in a list, we need to close it
@@ -208,13 +208,10 @@ class PowerPointProvider(PdfProvider):
                     list_type = None
 
                 # Now it's just a normal paragraph
-                # Gather the paragraph text from runs
-                p_text = "".join(run.text for run in paragraph.runs)
-                if p_text:
+                p_html = self._paragraph_html(paragraph.text)
+                if p_html:
                     # If we know it's a slide title, we can use <h3> or so
-                    html_parts.append(
-                        f"<{label_html_tag}>{self._escape_html(p_text)}</{label_html_tag}>"
-                    )
+                    html_parts.append(f"<{label_html_tag}>{p_html}</{label_html_tag}>")
 
         # If the text frame ended and we still have an open list, close it
         if list_open:
@@ -246,12 +243,23 @@ class PowerPointProvider(PdfProvider):
         for row in shape.table.rows:
             row_html = ["<tr>"]
             for cell in row.cells:
-                row_html.append(f"<td>{self._escape_html(cell.text)}</td>")
+                row_html.append(f"<td>{self._paragraph_html(cell.text)}</td>")
             row_html.append("</tr>")
             table_html.append("".join(row_html))
 
         table_html.append("</table>")
         return "".join(table_html)
+
+    def _paragraph_html(self, text: str) -> str:
+        """
+        Escapes text from python-pptx and keeps its line breaks. A line break inside a
+        paragraph (Shift+Enter, <a:br>) comes back as a vertical tab, which HTML does not
+        treat as whitespace, so the words on either side would run together. The
+        paragraphs of a table cell are separated by newlines.
+        """
+        if not text.strip():
+            return ""
+        return self._escape_html(text).replace("\v", "<br>").replace("\n", "<br>")
 
     def _escape_html(self, text: str) -> str:
         """
