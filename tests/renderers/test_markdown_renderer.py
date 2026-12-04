@@ -86,3 +86,22 @@ def test_markdown_renderer_tables(pdf_document):
     renderer = MarkdownRenderer()
     md = renderer(pdf_document).markdown
     assert "54 <i>.45</i> 67<br>89 $x$" in md
+
+
+@pytest.mark.cpu
+def test_markdown_table_cells_keep_inline_tags_attached_to_their_words():
+    html = (
+        "<table><tr><th>Gas</th><th>Area</th><th>Note</th></tr>"
+        "<tr><td>CO<sub>2</sub> level</td><td>12 m<sup>2</sup></td>"
+        "<td><b>Total</b>: 5<br> next line</td></tr>"
+        "<tr><td>x<math>\\alpha</math>y</td><td>a <i>b</i></td><td></td></tr></table>"
+    )
+
+    markdown = MarkdownRenderer().md_cls.convert(html)
+
+    assert "| CO<sub>2</sub> level " in markdown
+    assert "| 12 m<sup>2</sup> " in markdown
+    assert "| <b>Total</b>: 5<br>next line " in markdown
+    # inline math is still set off by spaces, and existing spaces are kept
+    assert "| x $\\alpha$ y " in markdown
+    assert "| a <i>b</i> " in markdown

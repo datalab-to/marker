@@ -34,32 +34,39 @@ def cleanup_text(full_text):
 
 
 def get_formatted_table_text(element):
-    text = []
+    # Keep the whitespace the cell has between text and inline tags, collapsed to one
+    # space, instead of inserting a space between every piece, which split words such
+    # as "CO<sub>2</sub>" into "CO <sub>2</sub>". Inline math is still set off by
+    # spaces, as in body text.
+    full_text = ""
+    space_after_math = False
     for content in element.contents:
         if content is None:
             continue
 
         if isinstance(content, NavigableString):
-            stripped = content.strip()
-            if stripped:
-                text.append(escape_dollars(stripped))
+            part = escape_dollars(re.sub(r"\s+", " ", str(content)))
         elif content.name == "br":
-            text.append("<br>")
+            full_text += "<br>"
+            space_after_math = False
+            continue
         elif content.name == "math":
-            text.append("$" + content.text + "$")
+            if full_text and not full_text.endswith((" ", "<br>")):
+                full_text += " "
+            full_text += "$" + content.text + "$"
+            space_after_math = True
+            continue
         else:
-            content_str = escape_dollars(str(content))
-            text.append(content_str)
+            part = escape_dollars(str(content))
 
-    full_text = ""
-    for i, t in enumerate(text):
-        if t == "<br>":
-            full_text += t
-        elif i > 0 and text[i - 1] != "<br>":
-            full_text += " " + t
-        else:
-            full_text += t
-    return full_text
+        if space_after_math and part and not part.startswith(" "):
+            full_text += " "
+        if part:
+            space_after_math = False
+        full_text += part
+
+    full_text = re.sub(r" *<br> *", "<br>", full_text)
+    return full_text.strip()
 
 
 class Markdownify(MarkdownConverter):
