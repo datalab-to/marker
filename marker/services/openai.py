@@ -27,7 +27,7 @@ class OpenAIService(BaseService):
     ] = None
     openai_image_format: Annotated[
         str,
-        "The image format to use for the OpenAI-like service. Use 'png' for better compatability",
+        "The image format to use for the OpenAI-like service. Use 'png' for better compatibility",
     ] = "webp"
 
     def process_images(self, images: List[Image.Image]) -> List[dict]:
