@@ -1,0 +1,35 @@
+# Keeps this repo's labels in step with the shared set in datalab-to/.github: creates missing
+# labels, fixes colors and descriptions, and renames old names so issues keep their labels.
+# It never deletes a label, so this repo's own labels are left alone.
+#
+# Runs when this file changes (a pin bump brings new labels), weekly to undo edits made in the
+# UI, and on demand. To see the changes without making them, run it by hand with "dry run".
+#
+# From datalab-to/.github's workflow-templates/labels.yml. The label list is shared: keep this
+# pinned to a commit of datalab-to/.github and let Dependabot bump the pin. Groups: `core` for
+# every repo, plus `backend` where the bug form's backend answer applies (model repos).
+name: Labels
+
+on:
+  push:
+    branches: [master]
+    paths: [.github/workflows/labels.yml]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Print the changes without making them"
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  labels:
+    uses: datalab-to/.github/.github/workflows/labels-sync.yml@ed4dd47e58e2661dc87e694f3d5aa9a475097ebb # main
+    with:
+      groups: core backend
+      dry-run: ${{ inputs.dry-run || false }}
+    permissions:
+      issues: write
