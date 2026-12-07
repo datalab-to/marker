@@ -2,7 +2,8 @@
 #   1. plan: CHANGELOG.md must have a section for it (its notes become the GitHub release notes);
 #   2. build: build the package once and keep the files as an artifact;
 #   3. publish: uploads with the PYPI_TOKEN secret (files already on PyPI are skipped);
-#   4. finish: create the v<version> tag at this commit and the GitHub release.
+#   4. finish: create the v<version> tag at this commit and the GitHub release, with the
+#      changelog notes followed by a list of the pull requests merged since the last release.
 # Any other push is a no-op, and manual runs work only on master.
 #
 # If an upload fails partway, use "Re-run failed jobs" on the same run: it uploads the files
@@ -29,7 +30,7 @@ concurrency:
 
 jobs:
   plan:
-    uses: datalab-to/.github/.github/workflows/release-plan.yml@0aea7c999c1ec0db47ca3cb1091df2cc4b58f628
+    uses: datalab-to/.github/.github/workflows/release-plan.yml@f61a818e5c8273381691bb8532f19f42749c0027
     permissions:
       contents: read
 
@@ -94,7 +95,7 @@ jobs:
 
   finish:
     needs: [plan, publish]
-    uses: datalab-to/.github/.github/workflows/release-finish.yml@0aea7c999c1ec0db47ca3cb1091df2cc4b58f628
+    uses: datalab-to/.github/.github/workflows/release-finish.yml@f61a818e5c8273381691bb8532f19f42749c0027
     with:
       tag: ${{ needs.plan.outputs.tag }}
       notes: ${{ needs.plan.outputs.notes }}
