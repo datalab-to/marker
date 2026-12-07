@@ -1,0 +1,102 @@
+# Merging a version bump to master is the release. When the version has no tag:
+#   1. plan: CHANGELOG.md must have a section for it (its notes become the GitHub release notes);
+#   2. build: build the package once and keep the files as an artifact;
+#   3. publish: uploads with the PYPI_TOKEN secret (files already on PyPI are skipped);
+#   4. finish: create the v<version> tag at this commit and the GitHub release.
+# Any other push is a no-op, and manual runs work only on master.
+#
+# If an upload fails partway, use "Re-run failed jobs" on the same run: it uploads the files
+# that were already built. A new run rebuilds them, and a rebuilt file can differ from the one
+# already on PyPI, which then rejects it.
+#
+# From datalab-to/.github's workflow-templates/release.yml; the plan and finish steps are shared.
+# The version comes from pyproject.toml.
+name: Release
+
+on:
+  push:
+    branches: [master]
+    paths: [pyproject.toml, CHANGELOG.md]
+  workflow_dispatch:
+
+permissions: {}
+
+# Queue every release; by default a newer pending run would cancel an older one.
+concurrency:
+  group: release
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  plan:
+    uses: datalab-to/.github/.github/workflows/release-plan.yml@0aea7c999c1ec0db47ca3cb1091df2cc4b58f628
+    permissions:
+      contents: read
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+
+      - name: Build
+        run: |
+          uv python install 3.11
+          uv build
+
+      # PyPI indexes the files by the version in their names, so it must be the one being released.
+      - name: Check the built version
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          ls -l dist
+          for f in dist/*; do
+            case "$(basename "$f")" in
+              *-"$VERSION"-*.whl|*-"$VERSION".tar.gz) ;;
+              *) echo "::error::$(basename "$f") is not version $VERSION" >&2; exit 1 ;;
+            esac
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dist
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: dist
+          path: dist/
+
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+
+      - name: Publish to PyPI
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+        run: uv publish --check-url https://pypi.org/simple/ dist/*
+
+  finish:
+    needs: [plan, publish]
+    uses: datalab-to/.github/.github/workflows/release-finish.yml@0aea7c999c1ec0db47ca3cb1091df2cc4b58f628
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+      notes: ${{ needs.plan.outputs.notes }}
+    permissions:
+      contents: write
