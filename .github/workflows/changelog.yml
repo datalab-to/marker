@@ -17,6 +17,6 @@ permissions: {}
 
 jobs:
   changelog:
-    uses: datalab-to/.github/.github/workflows/changelog-check.yml@0aea7c999c1ec0db47ca3cb1091df2cc4b58f628
+    uses: datalab-to/.github/.github/workflows/changelog-check.yml@f61a818e5c8273381691bb8532f19f42749c0027
     permissions:
       contents: read
