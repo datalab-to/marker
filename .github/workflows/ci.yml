@@ -1,6 +1,19 @@
 name: CI tests
 
-on: [push]
+# Runs on every pull request, forks included, and on pushes to master. A fork's run gets a
+# read-only token and no secrets, so HF_TOKEN is empty there and the tests that need the private
+# datalab-to/pdfs dataset skip themselves (tests/conftest.py); the rest still run.
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   # A small subset marked `cpu` (config parsing, providers) runs on a plain CPU
@@ -8,8 +21,11 @@ jobs:
   # pdftext) that the GPU tests in gpu.yml can't: they never exercise the no-GPU path.
   tests-cpu:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install apt requirements
         run: |
           sudo apt-get update
