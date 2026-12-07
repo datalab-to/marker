@@ -1,0 +1,22 @@
+# Fails a pull request that changes the package version without a CHANGELOG.md section for it,
+# so a missing section is caught in review instead of when the release runs after merge.
+#
+# The version comes from pyproject.toml's [project] or [tool.poetry] table. For a dynamic version,
+# pass it with `with: version:` here and in release.yml. The check itself is shared; keep it
+# pinned to the same commit of datalab-to/.github as release.yml's plan and finish steps, so a
+# pull request is checked by the rules its release will use, and let Dependabot bump the pins.
+#
+# Runs on every pull request, forks included, with no `paths:` filter: a required check that
+# doesn't run leaves the pull request waiting. Don't switch it to `pull_request_target`.
+name: Changelog
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  changelog:
+    uses: datalab-to/.github/.github/workflows/changelog-check.yml@0aea7c999c1ec0db47ca3cb1091df2cc4b58f628
+    permissions:
+      contents: read
