@@ -1,0 +1,41 @@
+# Issue bots, shared with every public Datalab repo (datalab-to/.github):
+#   - triage: when a bug report is opened, labels it from the form (bug: crash or bug: output,
+#     backend: <name>) and, if the command, sample input or raw output is missing, adds
+#     needs-info with one comment. The reporter's reply or fix removes needs-info.
+#   - stale: daily, marks needs-info issues stale after 14 quiet days and closes them 7 days
+#     later. It touches nothing else; accepted and planned are exempt.
+# Run it by hand with dry-run to see what stale would do.
+name: Issues
+
+on:
+  issues:
+    types: [opened, edited]
+  # Safe here: no checkout, no comment text in shell, issues: write only.
+  issue_comment: # zizmor: ignore[dangerous-triggers]
+    types: [created]
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Stale: log what would change without changing anything"
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  triage:
+    if: ${{ (github.event_name == 'issues' || github.event_name == 'issue_comment') && !github.event.issue.pull_request }}
+    uses: datalab-to/.github/.github/workflows/issue-triage.yml@a47a1b7024f83f40033b7a0ba93fcbfe03180848 # main
+    permissions:
+      issues: write
+
+  stale:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    uses: datalab-to/.github/.github/workflows/issue-stale.yml@a47a1b7024f83f40033b7a0ba93fcbfe03180848 # main
+    with:
+      dry-run: ${{ inputs.dry-run || false }}
+    permissions:
+      actions: write
+      issues: write
