@@ -2126,7 +2126,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "anthropic", specifier = ">=0.69.0,<1" },
+    { name = "anthropic", specifier = ">=0.77.0,<1" },
     { name = "click", specifier = ">=8.2.0,<9" },
     { name = "ebooklib", marker = "extra == 'full'", specifier = ">=0.18,<0.19" },
     { name = "filetype", specifier = ">=1.2.0,<2" },
