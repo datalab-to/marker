@@ -55,6 +55,9 @@ class Settings(BaseSettings):
 
     # LLM
     GOOGLE_API_KEY: Optional[str] = ""
+    OPENAI_API_KEY: Optional[str] = None  # selects OpenAIService for use_llm when set
+    OPENAI_BASE_URL: Optional[str] = None  # optional OpenAI-compatible base URL
+    OPENAI_MODEL: Optional[str] = None  # optional model name override
 
     # General models
     TORCH_DEVICE: Optional[str] = (

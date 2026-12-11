@@ -78,6 +78,57 @@ def test_config_force_ocr():
     assert config_dict["force_ocr"]
 
 
+OPENAI_SERVICE = "marker.services.openai.OpenAIService"
+GEMINI_SERVICE = "marker.services.gemini.GoogleGeminiService"
+
+
+def test_openai_env_selects_openai_service(monkeypatch):
+    from marker.config import parser
+
+    monkeypatch.setattr(parser.settings, "OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(parser.settings, "OPENAI_BASE_URL", "http://localhost:8000/v1")
+    monkeypatch.setattr(parser.settings, "OPENAI_MODEL", "test-model")
+    monkeypatch.setattr(parser.settings, "GOOGLE_API_KEY", None)
+
+    assert ConfigParser({"use_llm": True}).get_llm_service() == OPENAI_SERVICE
+
+    config = ConfigParser({}).generate_config_dict()
+
+    assert config["openai_api_key"] == "sk-test"
+    assert config["openai_base_url"] == "http://localhost:8000/v1"
+    assert config["openai_model"] == "test-model"
+
+
+def test_explicit_llm_service_is_not_overridden(monkeypatch):
+    from marker.config import parser
+
+    monkeypatch.setattr(parser.settings, "OPENAI_API_KEY", "sk-test")
+
+    assert (
+        ConfigParser({"use_llm": True, "llm_service": GEMINI_SERVICE}).get_llm_service()
+        == GEMINI_SERVICE
+    )
+
+    # The key is still seeded so an explicitly chosen OpenAIService can use it
+    config = ConfigParser({}).generate_config_dict()
+    assert config["openai_api_key"] == "sk-test"
+
+
+def test_no_openai_env_changes_nothing(monkeypatch):
+    from marker.config import parser
+
+    monkeypatch.setattr(parser.settings, "OPENAI_API_KEY", None)
+    monkeypatch.setattr(parser.settings, "OPENAI_BASE_URL", None)
+    monkeypatch.setattr(parser.settings, "OPENAI_MODEL", None)
+    monkeypatch.setattr(parser.settings, "GOOGLE_API_KEY", None)
+
+    assert ConfigParser({"use_llm": True}).get_llm_service() == GEMINI_SERVICE
+
+    config = ConfigParser({}).generate_config_dict()
+
+    assert "openai_api_key" not in config
+
+
 def test_config_mode_auto_and_headers_footers(tmp_path):
     kwargs = capture_kwargs(["test", "--mode", "auto", "--keep_headers_footers"])
     parser = ConfigParser(kwargs)
