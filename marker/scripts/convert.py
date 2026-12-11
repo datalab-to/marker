@@ -126,11 +126,11 @@ def process_single_pdf(args):
 
     config_parser = ConfigParser(cli_options)
 
-    out_folder = config_parser.get_output_folder(
-        fpath, base_in_folder=base_in_folder
-    )
+    out_folder = config_parser.get_output_folder(fpath, base_in_folder=base_in_folder)
     base_name = config_parser.get_base_filename(fpath)
-    if cli_options.get("skip_existing") and output_exists(out_folder, base_name):
+    if cli_options.get("skip_existing") and output_exists(
+        out_folder, base_name, cli_options.get("output_format")
+    ):
         return (0, "skipped")
 
     converter_cls = config_parser.get_converter_cls()
@@ -263,9 +263,7 @@ def convert_cli(
         logger.info(f"No supported documents found in {in_folder}.")
         return
 
-    base_in_folder = (
-        in_folder if (recursive and os.path.isdir(in_folder)) else None
-    )
+    base_in_folder = in_folder if (recursive and os.path.isdir(in_folder)) else None
 
     # Handle chunks if we're processing in parallel across nodes
     num_chunks = max(1, int(kwargs["num_chunks"]))
@@ -290,7 +288,7 @@ def convert_cli(
                 fpath, base_in_folder=base_in_folder
             )
             base_name = preview_parser.get_base_filename(fpath)
-            if output_exists(out_dir, base_name):
+            if output_exists(out_dir, base_name, kwargs.get("output_format")):
                 skipped_pre += 1
             else:
                 remaining.append(fpath)
@@ -316,9 +314,9 @@ def convert_cli(
     kwargs["_base_in_folder"] = base_in_folder
 
     raw_mode = kwargs.get("mode")
-    effective_mode = (
-        None if raw_mode in (None, "auto") else raw_mode
-    ) or ("balanced" if settings.TORCH_DEVICE_MODEL == "cuda" else "fast")
+    effective_mode = (None if raw_mode in (None, "auto") else raw_mode) or (
+        "balanced" if settings.TORCH_DEVICE_MODEL == "cuda" else "fast"
+    )
     if kwargs.get("disable_ocr"):
         effective_mode = "no_ocr"
 
@@ -351,9 +349,7 @@ def convert_cli(
         server_handle = manager.backend.start()  # Idempotent, returns handle
         os.environ["SURYA_INFERENCE_URL"] = server_handle.base_url
 
-        workers = (
-            1 if user_disabled_mp else (kwargs["workers"] or get_worker_count())
-        )
+        workers = 1 if user_disabled_mp else (kwargs["workers"] or get_worker_count())
         total_processes = max(1, min(len(files_to_convert), workers))
 
         # Budget aggregate client concurrency to ~1.5x the server's capacity:
