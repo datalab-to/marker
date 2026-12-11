@@ -41,6 +41,17 @@ gh pr list --state merged --search "merged:>=$(git log -1 --format=%cs "$last")"
 
 For the first release, there's no tag: describe what the package does now.
 
+Pull request titles are Conventional Commits (`<type>(<scope>)!: <description>`), so their types
+give a first sort. Then read each change: the groups are about what users notice, not the type.
+
+| Title | Changelog group |
+|---|---|
+| `feat` | New |
+| `fix` | Fixed |
+| `perf`, or a `refactor` users notice | Changed |
+| `!` before the colon, any type | Breaking |
+| `docs`, `test`, `ci`, `build`, `chore`, other `refactor` | Usually left out |
+
 Add a section at the top of `CHANGELOG.md`, under `# Changelog`:
 
 ```markdown
