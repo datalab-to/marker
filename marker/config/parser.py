@@ -163,6 +163,17 @@ class ConfigParser:
         if settings.GOOGLE_API_KEY:
             config["gemini_api_key"] = settings.GOOGLE_API_KEY
 
+        # Env-configured OpenAI-compatible service, mirroring the GOOGLE_API_KEY
+        # special case: makes OpenAIService reachable from the server/REST path.
+        # Explicitly provided llm_service always wins. When both OPENAI_API_KEY
+        # and GOOGLE_API_KEY are set, OpenAI takes precedence (deterministic).
+        if settings.OPENAI_API_KEY:
+            config.setdefault("openai_api_key", settings.OPENAI_API_KEY)
+        if settings.OPENAI_BASE_URL:
+            config.setdefault("openai_base_url", settings.OPENAI_BASE_URL)
+        if settings.OPENAI_MODEL:
+            config.setdefault("openai_model", settings.OPENAI_MODEL)
+
         return config
 
     def get_llm_service(self):
@@ -172,7 +183,12 @@ class ConfigParser:
 
         service_cls = self.cli_options.get("llm_service", None)
         if service_cls is None:
-            service_cls = "marker.services.gemini.GoogleGeminiService"
+            # Env-configured OpenAI service takes precedence over the Gemini
+            # default (mirrors the GOOGLE_API_KEY special case above)
+            if settings.OPENAI_API_KEY:
+                service_cls = "marker.services.openai.OpenAIService"
+            else:
+                service_cls = "marker.services.gemini.GoogleGeminiService"
         return service_cls
 
     def get_renderer(self):
