@@ -66,7 +66,7 @@ Fixed:
 
 ## 4. Open the PR
 
-- Title it `Release <version>`. Fill in the PR template.
+- Title it `chore(release): <version>`. Fill in the PR template.
 - Where the repo uses the changelog check, it fails a PR that changes the version without a
   non-empty section for it.
 - After a maintainer merges, the Release workflow runs on its own. If it fails partway, use "Re-run
