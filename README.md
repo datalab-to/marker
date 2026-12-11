@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">Datalab</h1>
 <p align="center">
-  <strong>State of the Art models for Document Intelligence</strong>
+  <strong>State of the art models for document intelligence</strong>
 </p>
 <p align="center">
   <a href="https://www.apache.org/licenses/LICENSE-2.0"><img src="https://img.shields.io/badge/Code%20License-Apache%202.0-green.svg" alt="Code License"></a>
