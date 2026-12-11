@@ -17,6 +17,8 @@ from collections import Counter, defaultdict
 from html import escape
 from statistics import median
 
+from marker.schema.text.span import sanitize_url
+
 MIN_CELLS_PER_ROW = 2  # a "data row" has >= this many tokens (2 supports two-column tables; the judge filters degenerate grids)
 MIN_TABLE_ROWS = 3  # need at least this many data rows to treat it as a table
 GAP_MIN_PT = 2.5  # projection: gaps narrower than this don't separate columns
@@ -67,6 +69,25 @@ def _find_header_band(lines):
     return min(ys) if ys else None
 
 
+class _LinkedText(str):
+    def __new__(cls, text: str, html: str):
+        value = super().__new__(cls, text)
+        value.html = html
+        return value
+
+
+def _render_text(text: str) -> str:
+    return text.html if isinstance(text, _LinkedText) else escape(text)
+
+
+def _join_text(parts) -> str:
+    parts = [part for part in parts if part]
+    text = " ".join(parts)
+    if any(isinstance(part, _LinkedText) for part in parts):
+        return _LinkedText(text, " ".join(_render_text(part) for part in parts))
+    return text
+
+
 # --------------------------------------------------------------------------- #
 # grid candidates
 # --------------------------------------------------------------------------- #
@@ -90,7 +111,7 @@ def _grid_span(data_rows, bucket: str):
         for t, x0, x1 in row:
             pos = x0 if bucket == "x0" else (x0 + x1) / 2
             c = min(sum(1 for cx in cut_xs if pos >= cx), k - 1)
-            cells[c] = f"{cells[c]} {t}".strip() if cells[c] else t
+            cells[c] = _join_text((cells[c], t)) if cells[c] else t
             cnts[c] += 1
         grid.append(cells)
         counts.append(cnts)
@@ -148,7 +169,7 @@ def _grid_proj(data_rows, frac: float):
                 best = min(
                     range(k), key=lambda j: abs((cols[j][0] + cols[j][1]) / 2 - cx)
                 )
-            cells[best] = f"{cells[best]} {t}".strip() if cells[best] else t
+            cells[best] = _join_text((cells[best], t)) if cells[best] else t
             cnts[best] += 1
         grid.append(cells)
         counts.append(cnts)
@@ -250,7 +271,7 @@ def _stitch_band_headers(band_lines, cut_xs, k):
                 parts[j].append(t)
     # Unfilled header columns are left blank rather than "column_N" - a blank
     # <th> reads cleaner than a placeholder label in the output.
-    names = [" ".join(parts[j]) if parts.get(j) else "" for j in range(k)]
+    names = [_join_text(parts[j]) if parts.get(j) else "" for j in range(k)]
     return names, sum(1 for j in range(k) if parts.get(j))
 
 
@@ -282,7 +303,7 @@ def _attach_wrapped_lines(lines, first_data_y, grid_y, cut_xs):
             if j is None or not col_texty[j] or _cell_class(t) != "text":
                 continue
             target = grid_y[ti][0]
-            target[j] = f"{target[j]} {t}".strip() if target[j] else t
+            target[j] = _join_text((target[j], t)) if target[j] else t
 
 
 _SYMBOL_ONLY = re.compile(r"^[^\w]{1,2}$")
@@ -304,9 +325,9 @@ def _merge_marker_columns(names, grid):
         vals = [row[j] for row in grid if row[j].strip()]
         if len(vals) >= 2 and all(_SYMBOL_ONLY.match(v.strip()) for v in vals):
             for row in grid:
-                row[j : j + 2] = [f"{row[j]} {row[j + 1]}".strip()]
+                row[j : j + 2] = [_join_text(row[j : j + 2])]
             if names:
-                names[j : j + 2] = [f"{names[j]} {names[j + 1]}".strip()]
+                names[j : j + 2] = [_join_text(names[j : j + 2])]
             k -= 1
         else:
             j += 1
@@ -317,13 +338,35 @@ def _build_html(names, grid, has_header: bool) -> str:
     out = ["<table>"]
     if has_header:
         out.append("<thead><tr>")
-        out += [f"<th>{escape(n)}</th>" for n in names]
+        out += [f"<th>{_render_text(n)}</th>" for n in names]
         out.append("</tr></thead>")
     out.append("<tbody>")
     for cells in grid:
-        out.append("<tr>" + "".join(f"<td>{escape(c)}</td>" for c in cells) + "</tr>")
+        out.append(
+            "<tr>" + "".join(f"<td>{_render_text(c)}</td>" for c in cells) + "</tr>"
+        )
     out.append("</tbody></table>")
     return "".join(out)
+
+
+def _token_text(parts) -> str:
+    parts = [(_C0_CTRL.sub("", text), href) for text, href in parts]
+    raw = "".join(text for text, _ in parts)
+    text = raw.strip()
+    if not text or not any(href for _, href in parts):
+        return text
+
+    start = len(raw) - len(raw.lstrip())
+    end = start + len(text)
+    html = []
+    offset = 0
+    for part, href in parts:
+        if offset < end and offset + len(part) > start:
+            fragment = escape(part[max(start - offset, 0) : end - offset])
+            if fragment:
+                html.append(f'<a href="{href}">{fragment}</a>' if href else fragment)
+        offset += len(part)
+    return _LinkedText(text, "".join(html))
 
 
 def _line_tokens(line: dict, bbox):
@@ -339,22 +382,29 @@ def _line_tokens(line: dict, bbox):
     def inside(x0, y0, x1, y1):
         return bx0 <= (x0 + x1) / 2 <= bx1 and by0 <= (y0 + y1) / 2 <= by1
 
+    def append_text(parts, text, href):
+        if parts and parts[-1][1] == href:
+            parts[-1] = (parts[-1][0] + text, href)
+        else:
+            parts.append((text, href))
+
     tokens = []
     have_chars = False
-    cur = None  # [text, x0, x1]
+    cur = None  # [text parts, x0, x1]
     for s in line.get("spans", []):
         chars = s.get("chars") or []
         if not chars:
             continue
         have_chars = True
+        href = sanitize_url(s.get("url"))
         for c in chars:
             cx0, cy0, cx1, cy1 = c["bbox"]
             if not inside(cx0, cy0, cx1, cy1):
                 continue
             ch = c.get("char", "")
             if not ch or ch.isspace():
-                if cur is not None and not cur[0].endswith(" "):
-                    cur[0] += " "
+                if cur is not None and not cur[0][-1][0].endswith(" "):
+                    append_text(cur[0], " ", href)
                     cur[2] = max(cur[2], cx1)
                 continue
             # Split threshold: ~0.65x the char height. 0.25x-0.5x mis-split words
@@ -362,12 +412,12 @@ def _line_tokens(line: dict, bbox):
             # real cell and column gaps sit above 0.65x.
             gap = 0.65 * max(cy1 - cy0, 1.0)
             if cur is None:
-                cur = [ch, cx0, cx1]
+                cur = [[(ch, href)], cx0, cx1]
             elif cx0 - cur[2] > gap:
                 tokens.append(cur)
-                cur = [ch, cx0, cx1]
+                cur = [[(ch, href)], cx0, cx1]
             else:
-                cur[0] += ch
+                append_text(cur[0], ch, href)
                 cur[2] = max(cur[2], cx1)
     if cur is not None:
         tokens.append(cur)
@@ -378,11 +428,11 @@ def _line_tokens(line: dict, bbox):
             t = (s.get("text") or "").strip()
             sx0, sy0, sx1, sy1 = s["bbox"]
             if t and inside(sx0, sy0, sx1, sy1):
-                tokens.append([t, sx0, sx1])
+                tokens.append(([(t, sanitize_url(s.get("url")))], sx0, sx1))
 
     out = []
-    for text, x0, x1 in tokens:
-        text = _C0_CTRL.sub("", text).strip()
+    for parts, x0, x1 in tokens:
+        text = _token_text(parts)
         if text and not _LEADER_ONLY.match(text):
             out.append((text, round(x0, 1), round(x1, 1)))
     return out
