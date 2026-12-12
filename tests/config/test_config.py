@@ -136,3 +136,43 @@ def test_discover_input_files_and_skills(tmp_path):
     res_ver = runner.invoke(convert_single_cli, ["--version"])
     assert res_ver.exit_code == 0
     assert "2.2.1" in res_ver.output
+
+
+def test_max_files_counts_only_pending_conversions(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    from marker.scripts import convert
+
+    source = tmp_path / "docs"
+    source.mkdir()
+    for name in ("a.pdf", "b.pdf", "c.pdf"):
+        (source / name).touch()
+    output = tmp_path / "out"
+    (output / "a").mkdir(parents=True)
+    (output / "a" / "a.md").write_text("already converted")
+
+    converted = []
+
+    def record_conversion(args):
+        converted.append(args[0])
+        return 1, "ok"
+
+    monkeypatch.setattr(convert, "worker_init", lambda *args: None)
+    monkeypatch.setattr(convert, "process_single_pdf", record_conversion)
+    result = CliRunner().invoke(
+        convert.convert_cli,
+        [
+            str(source),
+            "--output_dir",
+            str(output),
+            "--mode",
+            "no_ocr",
+            "--workers",
+            "1",
+            "--skip_existing",
+            "--max_files",
+            "1",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert converted == [str(source / "b.pdf")]
+    assert not (output / "c").exists()
