@@ -107,6 +107,16 @@ If you want to use marker on documents other than PDFs, you will need to install
 pip install marker-pdf[full]
 ```
 
+## Quick one-off conversion with uvx
+
+If you don't have `pip` installed globally and just want to convert a single file, you can use [`uvx`](https://docs.astral.sh/uv/guides/tools/) from [uv](https://docs.astral.sh/uv/), which runs the tool in a temporary, isolated environment:
+
+```shell
+uvx --from marker-pdf marker_single /path/to/file.pdf
+```
+
+Results are written to the default output directory (`conversion_results`); pass `--output_dir` to choose a different location. See [marker_single options](#convert-a-single-file) for all flags.
+
 ## Inference backend prerequisites
 
 Surya auto-spawns the server on first use, and you need `vllm` (NVIDIA GPU) or `llama.cpp` (CPU / Apple Silicon):
