@@ -1,0 +1,28 @@
+# Groups the pull requests in GitHub's generated release notes by their type label. Copy to
+# .github/release.yml. release-finish.yml puts this list under the changelog notes of each
+# release. A pull request goes in the first group whose label it has; the PR title workflow
+# (datalab-to/.github's pr-title.yml) sets the type labels (`feat`, `fix`, ...) and `breaking`.
+changelog:
+  categories:
+    - title: Breaking changes
+      labels: [breaking]
+    - title: Features
+      labels: [feat]
+    - title: Fixes
+      labels: [fix]
+    - title: Performance
+      labels: [perf]
+    - title: Reverts
+      labels: [revert]
+    - title: Refactors
+      labels: [refactor]
+    - title: Docs
+      labels: [docs]
+    - title: Dependencies
+      labels: [dependencies]
+    - title: Build, CI and tests
+      labels: [build, ci, test]
+    - title: Chores
+      labels: [chore]
+    - title: Other
+      labels: ["*"]

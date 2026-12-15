@@ -1,0 +1,28 @@
+# Requires pull request titles to be Conventional Commits (`type(scope)!: description`), and
+# labels each pull request with its type (`feat`, `fix`, ...), plus `breaking` for `!`. On a push to
+# master it labels the pull request that was merged, so a fork's pull request gets its
+# label too. Add .github/release.yml (repo-templates/github/release.yml in datalab-to/.github) to
+# group release notes by these labels.
+#
+# The check is named `title / Conventional PR title`; require that name in a ruleset to block
+# merging a bad title. Set the squash merge commit title to the pull request title in the repo's
+# settings, so the title is what lands in the history.
+#
+# From datalab-to/.github's workflow-templates/pr-title.yml. Keep it pinned to a commit of
+# datalab-to/.github and let Dependabot bump the pin.
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled]
+  push:
+    branches: [master]
+
+permissions: {}
+
+jobs:
+  title:
+    uses: datalab-to/.github/.github/workflows/pr-title.yml@d8694d4c8bc100f651702c9ce0fd0d3c29dcdd65 # main
+    permissions:
+      contents: read
+      pull-requests: write

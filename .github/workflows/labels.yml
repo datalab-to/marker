@@ -27,7 +27,7 @@ permissions: {}
 
 jobs:
   labels:
-    uses: datalab-to/.github/.github/workflows/labels-sync.yml@ed4dd47e58e2661dc87e694f3d5aa9a475097ebb # main
+    uses: datalab-to/.github/.github/workflows/labels-sync.yml@d8694d4c8bc100f651702c9ce0fd0d3c29dcdd65 # main
     with:
       groups: core backend
       dry-run: ${{ inputs.dry-run || false }}
