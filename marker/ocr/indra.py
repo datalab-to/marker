@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import html
 import re
-from typing import List, Optional, Sequence, Tuple, Union
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import cv2
 import numpy as np
 from PIL import Image
 from surya.layout.schema import LayoutBox, LayoutResult
 from surya.recognition.schema import BlockOCRResult, PageOCRResult
+
+from marker.logger import get_logger
+
+logger = get_logger()
 
 # Mapping from indra_ocr layout labels to Surya/Marker canonical block labels
 INDRA_TO_SURYA_LABEL = {
@@ -78,6 +82,347 @@ def _bbox_to_polygon(
         x1 = min(float(orig_w), max(0.0, fx1 * orig_w))
         y1 = min(float(orig_h), max(0.0, fy1 * orig_h))
     return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+# Labels of blocks that marker renders as images.
+PICTURE_LABELS = ("Picture", "Figure", "Diagram")
+# Images below this share of the page are icons, bullets or rules, not
+# figures. Indra uses the same floor for the pictures it detects.
+EMBEDDED_PICTURE_MIN_AREA = 0.004
+# Smaller images are not even tiles of a picture.
+EMBEDDED_PIECE_MIN_AREA = 0.001
+# An image at least this share of the page is a page scan or a background,
+# not a figure, when the text layer covers this share of it. Body text covers
+# about 15% of a page; a chart's labels about 1% of the chart.
+EMBEDDED_BACKGROUND_MIN_AREA = 0.65
+EMBEDDED_BACKGROUND_TEXT_COVER = 0.03
+# An image this large is a background, as behind a slide, when any text is on it.
+EMBEDDED_FULL_BLEED_AREA = 0.9
+# Images closer together than this share of the page's longer side, lined up
+# side by side or one above the other, are tiles of one picture.
+EMBEDDED_PICTURE_JOIN_GAP = 0.003
+# A page with more images than this is drawn from tiles or image glyphs.
+EMBEDDED_PICTURE_MAX_IMAGES = 200
+# Blocks a picture is not placed next to in reading order.
+PICTURE_ANCHOR_SKIP_LABELS = ("PageHeader", "PageFooter", "Footnote")
+
+Box = Tuple[float, float, float, float]
+
+
+def _box_of(points) -> Box:
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _intersect(a: Box, b: Box) -> Box:
+    return (max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3]))
+
+
+def _union(a: Box, b: Box) -> Box:
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+
+
+def _area(box) -> float:
+    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
+
+
+def _transformed(box: Box, matrix) -> Box:
+    if matrix is None:
+        return box
+    x0, y0, x1, y1 = box
+    corners = ((x0, y0), (x0, y1), (x1, y0), (x1, y1))
+    return _box_of([matrix.on_point(x, y) for x, y in corners])
+
+
+def _clip_box(obj, to_page) -> Optional[Box]:
+    """Bounding box, in PDF page coordinates, of an object's clip path; None
+    when it is not clipped. Each path counts as its bounding box, so an
+    even-odd hole is not seen, and clipping by text is ignored."""
+    import ctypes
+
+    import pypdfium2.raw as pdfium_c
+
+    clip = pdfium_c.FPDFPageObj_GetClipPath(obj)
+    if not clip:
+        return None
+    box = None
+    for path in range(pdfium_c.FPDFClipPath_CountPaths(clip)):
+        points = []
+        for i in range(pdfium_c.FPDFClipPath_CountPathSegments(clip, path)):
+            segment = pdfium_c.FPDFClipPath_GetPathSegment(clip, path, i)
+            x, y = ctypes.c_float(), ctypes.c_float()
+            if segment and pdfium_c.FPDFPathSegment_GetPoint(
+                segment, ctypes.byref(x), ctypes.byref(y)
+            ):
+                point = (x.value, y.value)
+                points.append(to_page.on_point(*point) if to_page else point)
+        if points:
+            # Content shows only inside every clip path.
+            box = _box_of(points) if box is None else _intersect(box, _box_of(points))
+    return box
+
+
+def _visible_image_boxes(pdf_page, form=None, to_page=None, visible=None, depth=0):
+    """Yield the visible part of each raster image on the page, as a box in PDF
+    page coordinates, including images inside Form XObjects. A form's /BBox
+    reaches its objects as a clip path."""
+    import pypdfium2.raw as pdfium_c
+
+    for obj in pdf_page.get_objects(
+        filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE, pdfium_c.FPDF_PAGEOBJ_FORM],
+        max_depth=1,
+        form=form,
+    ):
+        limit = visible
+        clip = _clip_box(obj, to_page)
+        if clip is not None:
+            limit = clip if limit is None else _intersect(limit, clip)
+            if _area(limit) == 0:
+                continue
+        # A form object's matrix maps the form's objects into its container;
+        # an image's matrix maps the unit square the image fills.
+        matrix = obj.get_matrix()
+        if to_page is not None:
+            matrix = matrix.multiply(to_page)
+        if obj.type == pdfium_c.FPDF_PAGEOBJ_FORM:
+            if depth < 15:
+                yield from _visible_image_boxes(pdf_page, obj, matrix, limit, depth + 1)
+            continue
+        box = _transformed((0.0, 0.0, 1.0, 1.0), matrix)
+        if limit is not None:
+            box = _intersect(box, limit)
+        if _area(box) > 0:
+            yield box
+
+
+def _char_boxes(pdf_page, to_device) -> List[Box]:
+    textpage = pdf_page.get_textpage()
+    try:
+        boxes = []
+        for i in range(textpage.count_chars()):
+            left, bottom, right, top = textpage.get_charbox(i)
+            if right > left and top > bottom:
+                boxes.append(_box_of([to_device(left, bottom), to_device(right, top)]))
+        return boxes
+    finally:
+        textpage.close()
+
+
+def _join_tiles(boxes: List[Box], gap: float) -> List[Box]:
+    """Join boxes that meet at an edge and line up, side by side with the same
+    top and bottom or one above the other with the same sides, as the tiles of
+    one picture do. The same image drawn twice joins too."""
+
+    def tiles(a: Box, b: Box) -> bool:
+        touch = (
+            a[0] - gap <= b[2]
+            and b[0] - gap <= a[2]
+            and a[1] - gap <= b[3]
+            and b[1] - gap <= a[3]
+        )
+        same_rows = abs(a[1] - b[1]) <= gap and abs(a[3] - b[3]) <= gap
+        same_columns = abs(a[0] - b[0]) <= gap and abs(a[2] - b[2]) <= gap
+        # Tiles meet at an edge; an image drawn on another one is not a tile.
+        overlap = _area(_intersect(a, b))
+        meet = overlap <= 0.1 * min(_area(a), _area(b))
+        return touch and (
+            (same_rows and same_columns) or (meet and (same_rows or same_columns))
+        )
+
+    joined_any = True
+    while joined_any:
+        joined_any = False
+        joined: List[Box] = []
+        for box in boxes:
+            for i, other in enumerate(joined):
+                if tiles(box, other):
+                    joined[i] = _union(box, other)
+                    joined_any = True
+                    break
+            else:
+                joined.append(box)
+        boxes = joined
+    return boxes
+
+
+def _embedded_picture_boxes(pdf_page, width: float, height: float) -> List[List[float]]:
+    """Boxes of the pictures drawn on a PDF page as raster images, in pixels of
+    the page rendered at ``width`` x ``height``, largest first."""
+    import ctypes
+
+    import pypdfium2.raw as pdfium_c
+
+    size_x, size_y = max(1, round(width)), max(1, round(height))
+    page_area = float(size_x * size_y)
+
+    def to_device(x, y):
+        dx, dy = ctypes.c_int(), ctypes.c_int()
+        # Applies the page's rotation and crop box, as rendering does.
+        pdfium_c.FPDF_PageToDevice(
+            pdf_page.raw,
+            0,
+            0,
+            size_x,
+            size_y,
+            0,
+            x,
+            y,
+            ctypes.byref(dx),
+            ctypes.byref(dy),
+        )
+        return dx.value, dy.value
+
+    boxes: List[Box] = []
+    for x0, y0, x1, y1 in _visible_image_boxes(pdf_page):
+        corners = ((x0, y0), (x0, y1), (x1, y0), (x1, y1))
+        box = _intersect(
+            _box_of([to_device(x, y) for x, y in corners]), (0, 0, size_x, size_y)
+        )
+        if _area(box) >= EMBEDDED_PIECE_MIN_AREA * page_area:
+            boxes.append(box)
+            if len(boxes) > EMBEDDED_PICTURE_MAX_IMAGES:
+                return []
+
+    chars = None
+
+    def is_background(box: Box) -> bool:
+        nonlocal chars
+        if _area(box) < EMBEDDED_BACKGROUND_MIN_AREA * page_area:
+            return False
+        if chars is None:
+            chars = _char_boxes(pdf_page, to_device)
+        covered = sum(_area(_intersect(box, char)) for char in chars)
+        if _area(box) >= EMBEDDED_FULL_BLEED_AREA * page_area:
+            return covered > 0
+        return covered >= EMBEDDED_BACKGROUND_TEXT_COVER * _area(box)
+
+    # Backgrounds go first, so a figure drawn on one stays separate.
+    boxes = [box for box in boxes if not is_background(box)]
+    gap = EMBEDDED_PICTURE_JOIN_GAP * max(size_x, size_y)
+    boxes = [
+        box
+        for box in _join_tiles(boxes, gap)
+        if _area(box) >= EMBEDDED_PICTURE_MIN_AREA * page_area
+        and not is_background(box)
+    ]
+    boxes.sort(key=_area, reverse=True)
+    pictures: List[Box] = []
+    for box in boxes:
+        # An inset drawn over a larger picture is part of it.
+        if not any(
+            _area(_intersect(box, other)) >= 0.9 * _area(box) for other in pictures
+        ):
+            pictures.append(box)
+    return [[float(v) for v in box] for box in pictures]
+
+
+def _upright(box, rot: int, width: float, height: float) -> Box:
+    """A box on the displayed page, as a fraction of the page in the frame Indra
+    read it in. Undoes the turn _bbox_to_polygon applies."""
+    fx0, fy0 = box[0] / width, box[1] / height
+    fx1, fy1 = box[2] / width, box[3] / height
+    for _ in range((4 - (rot // 90) % 4) % 4):
+        fx0, fy0, fx1, fy1 = fy0, 1.0 - fx1, fy1, 1.0 - fx0
+    return fx0, fy0, fx1, fy1
+
+
+def _insert_pictures(
+    result: PageOCRResult, pictures, rot: int, width: float, height: float
+) -> None:
+    """Add picture blocks to ``result`` in reading order. ``pictures`` holds
+    (label, box) pairs in pixels of the displayed page.
+
+    Of the blocks in the picture's column (mostly over it horizontally; wider
+    blocks only when there are none), the picture goes next to the nearest one:
+    before it when it is below the picture, after it when it is above. With no
+    such block, it goes at the end. Positions are compared upright, in the
+    frame Indra read the page in.
+    """
+    blocks = list(result.blocks)
+    for label, box in pictures:
+        x0, y0, x1, y1 = _upright(box, rot, width, height)
+        cy = (y0 + y1) / 2
+        column, wide = [], []
+        for j, block in enumerate(blocks):
+            if block.label in PICTURE_ANCHOR_SKIP_LABELS:
+                continue
+            bx0, by0, bx1, by1 = _upright(block.bbox, rot, width, height)
+            overlap = min(x1, bx1) - max(x0, bx0)
+            if overlap <= 0:
+                continue
+            # A block mostly over the picture is in its column; a wider one,
+            # such as a heading across two columns, only when nothing else is.
+            target = column if overlap >= 0.5 * (bx1 - bx0) else wide
+            target.append((j, by0, by1))
+        above = below = None  # (gap, index) of the nearest block
+        for j, by0, by1 in column or wide:
+            if (by0 + by1) / 2 > cy:
+                if below is None or by0 - y1 < below[0]:
+                    below = (by0 - y1, j)
+            elif above is None or y0 - by1 <= above[0]:
+                above = (y0 - by1, j)
+        if below is not None and (above is None or below[0] < above[0]):
+            at = below[1]
+        elif above is not None:
+            at = above[1] + 1
+        else:
+            at = len(blocks)
+        blocks.insert(
+            at,
+            BlockOCRResult(
+                polygon=_bbox_to_polygon(list(box)),
+                label=label,
+                raw_label=label,
+                reading_order=at,
+                html="",
+                error=False,
+                skipped=False,
+            ),
+        )
+    for i, block in enumerate(blocks):
+        block.reading_order = i
+    result.blocks = blocks
+
+
+def _add_pictures(
+    result: PageOCRResult,
+    pdf_page,
+    page_id: int,
+    width: float,
+    height: float,
+    rot: int,
+    known: Sequence[Tuple[str, Sequence[float]]] = (),
+) -> None:
+    """Add picture blocks to a page Indra read from its text layer: ``known``
+    pictures (label, box as fractions of the page) and the page's embedded
+    raster images. An image that overlaps known pictures is merged with them
+    into one picture."""
+    pictures = [
+        (label, (b[0] * width, b[1] * height, b[2] * width, b[3] * height))
+        for label, b in known
+    ]
+    try:
+        embedded = _embedded_picture_boxes(pdf_page, width, height)
+    except Exception as e:  # the page's text is still good
+        logger.warning(f"Could not read embedded images on page {page_id}: {e}")
+        embedded = []
+    for box in embedded:
+        overlapping = [
+            i
+            for i, (_, other) in enumerate(pictures)
+            if _area(_intersect(box, other)) > 0.1 * min(_area(box), _area(other))
+        ]
+        if not overlapping:
+            pictures.append(("Picture", tuple(box)))
+            continue
+        # One raster image is one picture, however many boxes cover parts of it.
+        label, merged = pictures[overlapping[0]][0], tuple(box)
+        for i in overlapping:
+            merged = _union(merged, pictures[i][1])
+        pictures = [p for i, p in enumerate(pictures) if i not in overlapping]
+        pictures.append((label, merged))
+    _insert_pictures(result, pictures, rot, width, height)
 
 
 class IndraRecognitionPredictor:
@@ -904,7 +1249,13 @@ class IndraRecognitionPredictor:
         filepath: str,
         page_ids: Sequence[int],
         force_ocr: bool = False,
+        picture_boxes: Optional[
+            Dict[int, Sequence[Tuple[str, Sequence[float]]]]
+        ] = None,
     ) -> Tuple[List[PageOCRResult], List[str]]:
+        """Read PDF pages with Indra's converter. ``picture_boxes`` maps a page
+        id to pictures already found on it, as (label, box) pairs with boxes as
+        fractions of the page; text-layer pages keep them."""
         import pypdfium2 as pdfium
         from indra_ocr import Converter
 
@@ -927,8 +1278,24 @@ class IndraRecognitionPredictor:
                 orig_w = max(1.0, float(w_pt * scale))
                 orig_h = max(1.0, float(h_pt * scale))
                 i_page = conv._safe(lambda: conv.pdf_page(str(filepath), doc, pid))
-                results.append(self._page_to_ocr_result(i_page, orig_w, orig_h))
-                sources.append(getattr(i_page, "source", "ocr") or "ocr")
+                result = self._page_to_ocr_result(i_page, orig_w, orig_h)
+                source = getattr(i_page, "source", "ocr") or "ocr"
+                # Indra builds text-layer pages without picture blocks, so their
+                # figures would be dropped.
+                if source in ("text", "hybrid") and not any(
+                    b.label in PICTURE_LABELS for b in result.blocks
+                ):
+                    _add_pictures(
+                        result,
+                        pdf_page,
+                        pid,
+                        orig_w,
+                        orig_h,
+                        getattr(i_page, "rotation", 0) or 0,
+                        (picture_boxes or {}).get(pid, ()),
+                    )
+                results.append(result)
+                sources.append(source)
         finally:
             self.engine.table_heads = prev_th
             doc.close()

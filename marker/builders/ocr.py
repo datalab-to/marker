@@ -132,6 +132,31 @@ class OcrBuilder(BaseBuilder):
             and not bool(getattr(provider, "force_ocr", False))
         )
 
+    def layout_picture_boxes(
+        self, document: Document, page: PageGroup
+    ) -> List[Tuple[str, List[float]]]:
+        """Pictures the layout model found on ``page``, as (label, box) pairs
+        with boxes as fractions of the page. Rebuilding the page from Indra
+        replaces its blocks, so these are passed on to be kept."""
+        width, height = page.polygon.size
+        if width <= 0 or height <= 0:
+            return []
+        boxes = []
+        for block in page.structure_blocks(document):
+            if block.block_type in (
+                BlockTypes.Picture,
+                BlockTypes.Figure,
+                BlockTypes.Diagram,
+            ):
+                x0, y0, x1, y1 = block.polygon.bbox
+                boxes.append(
+                    (
+                        block_type_to_surya_label(block.block_type),
+                        [x0 / width, y0 / height, x1 / width, y1 / height],
+                    )
+                )
+        return boxes
+
     def convert_pdf_with_indra(self, document: Document, provider: PdfProvider):
         rec_model = self.get_recognition_model()
         indra_model: IndraRecognitionPredictor = self.indra_model or rec_model
@@ -151,7 +176,13 @@ class OcrBuilder(BaseBuilder):
         page_ids = [page.page_id for page in target_pages]
         force_ocr = bool(getattr(provider, "force_ocr", False))
         recognition_results, sources = indra_model.convert_pdf_pages(
-            provider.filepath, page_ids, force_ocr=force_ocr
+            provider.filepath,
+            page_ids,
+            force_ocr=force_ocr,
+            picture_boxes={
+                page.page_id: self.layout_picture_boxes(document, page)
+                for page in target_pages
+            },
         )
         for page, page_result, src in zip(target_pages, recognition_results, sources):
             if use_vlm_for_ocr:
