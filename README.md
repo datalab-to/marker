@@ -101,6 +101,13 @@ Install with:
 pip install marker-pdf
 ```
 
+If you do not want to install a package globally (or do not have `pip` available), you can run a one-off
+conversion straight from [uv](https://docs.astral.sh/uv/) without a permanent install:
+
+```shell
+uvx --from marker-pdf marker_single --output_dir $(pwd) MyAwesomeArticle.pdf
+```
+
 If you want to use marker on documents other than PDFs, you will need to install additional dependencies with:
 
 ```shell
