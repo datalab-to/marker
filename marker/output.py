@@ -47,8 +47,23 @@ def json_to_html(block: JSONBlockOutput | BlockOutput):
     return str(BeautifulSoup(_splice_json_html(block), "html.parser"))
 
 
-def output_exists(output_dir: str, fname_base: str):
-    exts = ["md", "html", "json"]
+_OUTPUT_EXTENSIONS = {
+    "markdown": "md",
+    "html": "html",
+    "json": "json",
+    "chunks": "json",
+}
+
+
+def output_exists(output_dir: str, fname_base: str, output_format: str | None = None):
+    if output_format is None:
+        exts = ("md", "html", "json")
+    else:
+        ext = _OUTPUT_EXTENSIONS.get(output_format)
+        if ext is None:
+            raise ValueError(f"Invalid output format: {output_format}")
+        exts = (ext,)
+
     for ext in exts:
         if os.path.exists(os.path.join(output_dir, f"{fname_base}.{ext}")):
             return True
