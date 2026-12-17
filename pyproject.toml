@@ -28,7 +28,7 @@ dependencies = [
     "markdown2>=2.5.2,<3",
     "filetype>=1.2.0,<2",
     "google-genai>=1.40.0,<3",
-    "anthropic>=0.69.0,<1",
+    "anthropic>=0.77.0,<1",
     "openai>=2.2.0,<3",
     "scikit-learn>=1.6.1,<2",
 ]
