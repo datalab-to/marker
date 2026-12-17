@@ -6,7 +6,7 @@ import regex
 
 from marker.schema import BlockTypes
 from marker.schema.blocks import Block, BlockOutput
-from marker.schema.text.span import sanitize_url
+from marker.schema.text.span import escape_with_superscript, sanitize_url
 
 HYPHENS = r"\-\u2010\u2011\u00ad\u2013—¬"
 HYPHEN_REGEX = regex.compile(rf".*[{HYPHENS}]\s*$", regex.DOTALL)
@@ -43,12 +43,10 @@ class Line(Block):
     def formatted_text(self, document, skip_urls=False):
         text = ""
         for block in self.contained_blocks(document, (BlockTypes.Span,)):
-            block_text = html.escape(block.text)
-
             if block.has_superscript:
-                block_text = re.sub(r"^([0-9\W]+)(.*)", r"<sup>\1</sup>\2", block_text)
-                if "<sup>" not in block_text:
-                    block_text = f"<sup>{block_text}</sup>"
+                block_text = escape_with_superscript(block.text)
+            else:
+                block_text = html.escape(block.text)
 
             if block.url and not skip_urls:
                 safe_url = sanitize_url(block.url)

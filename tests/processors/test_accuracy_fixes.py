@@ -93,6 +93,48 @@ def test_span_and_line_combined_bold_italic_and_safe_url():
     assert "<b><i>Click</i></b>" in rendered_xss
 
 
+@pytest.mark.parametrize(
+    "text,sup_text",
+    [
+        ('1 "Quoted title," p. 3', '1 "'),
+        ("2 'tis so", "2 '"),
+        ("3 <https://datalab.to>", "3 <"),
+        ("4 & more", "4 & "),
+        ("5 Plain note", "5 "),
+        ("th", "th"),
+    ],
+)
+def test_superscript_prefix_does_not_split_html_entities(text, sup_text):
+    poly = PolygonBox.from_bbox([0, 0, 100, 20])
+    span = Span(
+        polygon=poly,
+        text=text,
+        font="Times",
+        font_weight=400,
+        font_size=10,
+        minimum_position=0,
+        maximum_position=len(text),
+        formats=["plain"],
+        page_id=0,
+        block_id=1,
+        has_superscript=True,
+    )
+    line = Line(polygon=poly, page_id=0, block_id=2, structure=[span.id])
+    page = PageGroup(
+        page_id=0, polygon=poly, children=[line, span], structure=[line.id]
+    )
+    doc = Document(filepath="test.pdf", pages=[page])
+
+    for rendered in (
+        span.assemble_html(None, [], None, None),
+        line.formatted_text(doc),
+    ):
+        # Every entity must stay whole, so the HTML decodes back to the text
+        soup = BeautifulSoup(rendered, "html.parser")
+        assert soup.get_text() == text
+        assert soup.sup.get_text() == sup_text
+
+
 def test_blank_page_processor_uses_intersection_pct():
     page_poly = PolygonBox.from_bbox([0, 0, 600, 800])
     pic_poly = PolygonBox.from_bbox([10, 10, 590, 790])  # >90% of page area

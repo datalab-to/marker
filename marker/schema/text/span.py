@@ -14,6 +14,21 @@ def cleanup_text(full_text):
 
 
 _SAFE_URL_RE = re.compile(r"^(?:https?://|mailto:|#|/)", re.IGNORECASE)
+_LEADING_SUPERSCRIPT_RE = re.compile(r"^[0-9\W]+")
+
+
+def escape_with_superscript(text: str) -> str:
+    """HTML-escape span text and wrap its leading digits/symbols (a footnote
+    marker) in <sup>, or the whole text if it has no such prefix.
+
+    The prefix is found on the raw text, before escaping. Matching it on the
+    escaped text would end the prefix inside an entity, e.g. '1 "A"' would
+    become '<sup>1 &</sup>quot;A&quot;'."""
+    match = _LEADING_SUPERSCRIPT_RE.match(text)
+    if match is None:
+        return f"<sup>{html.escape(text)}</sup>"
+    prefix, rest = match.group(0), text[match.end() :]
+    return f"<sup>{html.escape(prefix)}</sup>{html.escape(rest)}"
 
 
 def sanitize_url(url: Optional[str]) -> Optional[str]:
@@ -116,15 +131,11 @@ class Span(Block):
         text = text.replace(
             "-\n", ""
         )  # Remove hyphenated line breaks from the middle of the span
-        text = html.escape(text)
         text = cleanup_text(text)
-
         if self.has_superscript:
-            text = re.sub(r"^([0-9\W]+)(.*)", r"<sup>\1</sup>\2", text)
-
-            # Handle full block superscript
-            if "<sup>" not in text:
-                text = f"<sup>{text}</sup>"
+            text = escape_with_superscript(text)
+        else:
+            text = html.escape(text)
 
         safe_url = sanitize_url(self.url)
         if safe_url:
