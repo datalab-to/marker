@@ -20,7 +20,7 @@ class OpenAIService(BaseService):
         str, "The base url to use for OpenAI-like models.  No trailing slash."
     ] = "https://api.openai.com/v1"
     openai_model: Annotated[str, "The model name to use for OpenAI-like model."] = (
-        "gpt-5-mini"
+        "gpt-6.1-terra"
     )
     openai_api_key: Annotated[
         str, "The API key to use for the OpenAI-like service."
