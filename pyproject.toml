@@ -45,6 +45,11 @@ full = [
     "ebooklib>=0.18,<0.19",
     "weasyprint>=63.1,<64",
 ]
+server = [
+    "fastapi>=0.115.4",
+    "uvicorn>=0.32.0",
+    "python-multipart>=0.0.16",
+]
 
 [project.scripts]
 marker = "marker.scripts.convert:convert_cli"
