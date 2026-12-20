@@ -58,9 +58,12 @@ class BlockquoteProcessor(BaseProcessor):
 
                 if block.blockquote:
                     next_block.blockquote = (matching_x_end and matching_x_start) or (x_indent and y_indent)
-                    next_block.blockquote_level = block.blockquote_level
-                    if (x_indent and y_indent):
-                        next_block.blockquote_level += 1
+                    if next_block.blockquote:
+                        next_block.blockquote_level = block.blockquote_level
+                        if x_indent and y_indent:
+                            next_block.blockquote_level += 1
+                    else:
+                        next_block.blockquote_level = 0
                 elif len(next_block.structure) >= 2 and (x_indent and y_indent):
                     next_block.blockquote = True
                     next_block.blockquote_level = 1
