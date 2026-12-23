@@ -16,7 +16,7 @@ from marker.settings import settings
 
 def unwrap_outer_tag(html: str):
     soup = BeautifulSoup(html, "html.parser")
-    contents = list(soup.contents)
+    contents = [node for node in soup.contents if not isinstance(node, str) or node.strip()]
     if len(contents) == 1 and isinstance(contents[0], Tag) and contents[0].name == "p":
         # Unwrap the p tag
         soup.p.unwrap()
