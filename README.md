@@ -407,6 +407,8 @@ All output formats will return a metadata dictionary, with the following fields:
 }
 ```
 
+Each entry in `page_stats` includes `block_metadata.ocr_error_count`, the number of blocks the OCR builder received with an error on that page. A nonzero count can indicate missing content even when conversion finishes. Intentionally skipped blocks do not count as errors.
+
 # LLM Services
 
 When running with the `--use_llm` flag, you have a choice of services you can use:

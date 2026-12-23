@@ -182,8 +182,11 @@ class OcrBuilder(BaseBuilder):
 
             new_structure = []
             for block_result in page_result.blocks:
+                if block_result.error:
+                    page.update_metadata(ocr_error_count=1)
+                    continue
                 block_type = surya_label_to_block_type(block_result.label)
-                if block_type is None or block_result.error:
+                if block_type is None:
                     continue
                 polygon = (
                     PolygonBox(polygon=block_result.polygon)
@@ -668,13 +671,14 @@ class OcrBuilder(BaseBuilder):
 
             new_structure = []
             for block_result in page_result.blocks:
-                block_type = surya_label_to_block_type(block_result.label)
-                if block_type is None:
-                    continue
                 if block_result.error:
+                    page.update_metadata(ocr_error_count=1)
                     logger.warning(
                         f"OCR failed for a {block_result.label} block on page {page.page_id}"
                     )
+                    continue
+                block_type = surya_label_to_block_type(block_result.label)
+                if block_type is None:
                     continue
 
                 polygon = (
@@ -711,6 +715,9 @@ class OcrBuilder(BaseBuilder):
             for block_id, block_result in zip(page_block_ids, page_result.blocks):
                 block = document.get_block(block_id)
                 if block_result.error:
+                    document.get_page(block_id.page_id).update_metadata(
+                        ocr_error_count=1
+                    )
                     logger.warning(f"OCR failed for block {block_id}")
                     continue
                 if block_result.skipped:

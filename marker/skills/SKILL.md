@@ -120,6 +120,8 @@ rendered = converter("document.pdf")
 text, ext, images = text_from_rendered(rendered)
 ```
 
+Check `rendered.metadata["page_stats"]` for pages with a nonzero `block_metadata.ocr_error_count` before treating an empty result as a blank page.
+
 ### Extract Only Tables (`TableConverter`)
 
 ```python

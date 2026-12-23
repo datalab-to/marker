@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 class BlockMetadata(BaseModel):
     llm_request_count: int = 0
     llm_error_count: int = 0
+    ocr_error_count: int = 0
     llm_tokens_used: int = 0
     previous_text: str = ""
     previous_type: str = ""
