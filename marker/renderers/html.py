@@ -46,6 +46,9 @@ class HTMLRenderer(BaseRenderer):
         cropped = image_block.get_image(
             document, highres=self.image_extraction_mode == "highres"
         )
+        # Layout can give a block zero width or height; PIL cannot save that crop.
+        if not cropped.width or not cropped.height:
+            return None
         return cropped
 
     def insert_block_id(self, soup, block_id: BlockId):
@@ -104,8 +107,12 @@ class HTMLRenderer(BaseRenderer):
                 # images are discarded (matches prior behavior), so recurse with
                 # a throwaway image dict.
                 content = self.splice_content_refs(document, child, {})
-                if self.extract_images:
-                    image = self.extract_image(document, block_id)
+                image = (
+                    self.extract_image(document, block_id)
+                    if self.extract_images
+                    else None
+                )
+                if image is not None:
                     image_name = (
                         f"{block_id.to_path()}.{settings.OUTPUT_IMAGE_FORMAT.lower()}"
                     )

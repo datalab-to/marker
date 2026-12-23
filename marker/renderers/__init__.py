@@ -54,6 +54,9 @@ class BaseRenderer:
         cropped = image_block.get_image(
             document, highres=self.image_extraction_mode == "highres"
         )
+        # Layout can give a block zero width or height; PIL cannot save that crop.
+        if not cropped.width or not cropped.height:
+            return None
 
         if to_base64:
             image_buffer = io.BytesIO()
@@ -143,9 +146,10 @@ class BaseRenderer:
                 return match.group(0)
             block_id: BlockId = child.id
             if block_id.block_type in self.image_blocks and self.extract_images:
-                images[str(block_id)] = self.extract_image(
-                    document, block_id, to_base64=True
-                )
+                image = self.extract_image(document, block_id, to_base64=True)
+                if image is None:
+                    return ""
+                images[str(block_id)] = image
                 return match.group(0)
             content, sub_images = self._splice_block_html(document, child)
             images.update(sub_images)
@@ -154,9 +158,9 @@ class BaseRenderer:
         html = CONTENT_REF_RE.sub(repl, block_output.html)
 
         if block_output.id.block_type in self.image_blocks and self.extract_images:
-            images[str(block_output.id)] = self.extract_image(
-                document, block_output.id, to_base64=True
-            )
+            image = self.extract_image(document, block_output.id, to_base64=True)
+            if image is not None:
+                images[str(block_output.id)] = image
 
         return html, images
 
