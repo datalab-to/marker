@@ -1,3 +1,5 @@
+import os
+
 import filetype
 import filetype.match as file_match
 from bs4 import BeautifulSoup
@@ -34,7 +36,7 @@ def load_extensions(doctype: str):
 
 
 def provider_from_ext(filepath: str):
-    ext = filepath.rsplit(".", 1)[-1].strip()
+    ext = os.path.splitext(filepath)[1].lstrip(".").lower()
     if not ext:
         return PdfProvider
 
@@ -50,7 +52,7 @@ def provider_from_ext(filepath: str):
         return PowerPointProvider
     if ext in load_extensions("epub"):
         return EpubProvider
-    if ext in ["html"]:
+    if ext in ["html", "htm"]:
         return HTMLProvider
 
     return PdfProvider
