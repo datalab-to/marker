@@ -22,7 +22,7 @@ permissions: {}
 
 jobs:
   title:
-    uses: datalab-to/.github/.github/workflows/pr-title.yml@d8694d4c8bc100f651702c9ce0fd0d3c29dcdd65 # main
+    uses: datalab-to/.github/.github/workflows/pr-title.yml@4baeee8e7638f66c49f69b7da913f33ca0ed27fb # main
     permissions:
       contents: read
       pull-requests: write
