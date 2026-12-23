@@ -137,32 +137,34 @@ score: 5
         row_shift = 0
         block_image = self.extract_image(document, block)
         highres_size = page.get_image(highres=True).size
-        block_rescaled_bbox = block.polygon.rescale(
-            page.polygon.size, highres_size
-        ).bbox
+        # Match Block.get_image: a pre-rendered block is returned as-is.
+        crop = block.polygon.rescale(page.polygon.size, highres_size)
+        if block.highres_image is None:
+            crop = crop.expand(self.image_expansion_ratio, self.image_expansion_ratio)
+        # Pillow rounds the crop edges to integer page pixels.
+        left, top = round(crop.x_start), round(crop.y_start)
+
+        def bounds(cells: List[TableCell]) -> PolygonBox:
+            polygon = cells[0].polygon.merge([cell.polygon for cell in cells[1:]])
+            return polygon.rescale(page.polygon.size, highres_size)
+
+        content = bounds(children)
         for i in range(0, row_count, self.max_rows_per_batch):
             batch_row_idxs = row_idxs[i : i + self.max_rows_per_batch]
             batch_cells = [cell for cell in children if cell.row_id in batch_row_idxs]
-            batch_cell_bboxes = [
-                cell.polygon.rescale(page.polygon.size, highres_size).bbox
-                for cell in batch_cells
-            ]
-            # bbox relative to the block
+            # Cut only between batches. The outermost cells keep the image
+            # margins even if they are inset from the table boundary.
+            batch = bounds(batch_cells)
             batch_bbox = [
-                min([bbox[0] for bbox in batch_cell_bboxes]) - block_rescaled_bbox[0],
-                min([bbox[1] for bbox in batch_cell_bboxes]) - block_rescaled_bbox[1],
-                max([bbox[2] for bbox in batch_cell_bboxes]) - block_rescaled_bbox[0],
-                max([bbox[3] for bbox in batch_cell_bboxes]) - block_rescaled_bbox[1],
+                0 if batch.x_start == content.x_start else round(batch.x_start) - left,
+                0 if batch.y_start == content.y_start else round(batch.y_start) - top,
+                block_image.width
+                if batch.x_end == content.x_end
+                else round(batch.x_end) - left,
+                block_image.height
+                if batch.y_end == content.y_end
+                else round(batch.y_end) - top,
             ]
-            if i == 0:
-                # Ensure first image starts from the beginning
-                batch_bbox[0] = 0
-                batch_bbox[1] = 0
-            elif i > row_count - self.max_rows_per_batch + 1:
-                # Ensure final image grabs the entire height and width
-                batch_bbox[2] = block_image.size[0]
-                batch_bbox[3] = block_image.size[1]
-
             batch_image = block_image.crop(batch_bbox)
             block_html = block.format_cells(document, [], None, batch_cells)
             batch_image = self.handle_image_rotation(batch_cells, batch_image)
