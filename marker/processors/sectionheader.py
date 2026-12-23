@@ -86,8 +86,15 @@ class SectionHeaderProcessor(BaseProcessor):
             return []
 
         data = np.asarray(line_heights).reshape(-1, 1)
+        # Clamp the number of clusters to the number of distinct line heights
+        # (rounded to avoid splitting a single size across clusters due to
+        # rendering jitter), so KMeans does not invent extra heading levels.
+        distinct = len(np.unique(np.round(data)))
+        n_clusters = min(self.level_count, distinct)
+        if n_clusters < 2:
+            return []
         labels = KMeans(
-            n_clusters=self.level_count, random_state=0, n_init="auto"
+            n_clusters=n_clusters, random_state=0, n_init="auto"
         ).fit_predict(data)
         data_labels = np.concatenate([data, labels.reshape(-1, 1)], axis=1)
         data_labels = data_labels[np.argsort(data_labels[:, 0])]
