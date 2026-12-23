@@ -12,7 +12,17 @@ def is_blank_gray(gray: np.ndarray) -> bool:
     # no pixel can ever be foreground.
     if int(gray.max()) - int(gray.min()) <= 15:
         return True
-    blurred = cv2.GaussianBlur(gray, (7, 7), 0)
+    # Scale the blur kernel to the crop size so a 7x7 blur does not wash out
+    # tight low-res line crops (often 5-10 px tall).
+    min_dim = min(gray.shape[0], gray.shape[1])
+    if min_dim >= 21:
+        blurred = cv2.GaussianBlur(gray, (7, 7), 0)
+    elif min_dim >= 15:
+        blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+    elif min_dim >= 9:
+        blurred = cv2.GaussianBlur(gray, (3, 3), 0)
+    else:
+        blurred = gray
     binarized = cv2.adaptiveThreshold(
         blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 31, 15
     )
