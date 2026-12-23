@@ -232,6 +232,8 @@ class OcrBuilder(BaseBuilder):
             for old_block in page.structure_blocks(document):
                 old_block.removed = True
             page.structure = new_structure
+            if page.children is None:
+                page.children = []
 
     def __call__(self, document: Document, provider: PdfProvider):
         rec_model = self.get_recognition_model()
@@ -697,6 +699,8 @@ class OcrBuilder(BaseBuilder):
             for old_block in page.structure_blocks(document):
                 old_block.removed = True
             page.structure = new_structure
+            if page.children is None:
+                page.children = []
 
     def apply_block_html(
         self,
