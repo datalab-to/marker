@@ -2111,6 +2111,11 @@ full = [
     { name = "python-pptx" },
     { name = "weasyprint" },
 ]
+server = [
+    { name = "fastapi" },
+    { name = "python-multipart" },
+    { name = "uvicorn" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -2129,6 +2134,7 @@ requires-dist = [
     { name = "anthropic", specifier = ">=0.69.0,<1" },
     { name = "click", specifier = ">=8.2.0,<9" },
     { name = "ebooklib", marker = "extra == 'full'", specifier = ">=0.18,<0.19" },
+    { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115.4" },
     { name = "filetype", specifier = ">=1.2.0,<2" },
     { name = "ftfy", specifier = ">=6.1.1,<7" },
     { name = "google-genai", specifier = ">=1.40.0,<3" },
@@ -2145,15 +2151,17 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.4.2,<3" },
     { name = "pydantic-settings", specifier = ">=2.0.3,<3" },
     { name = "python-dotenv", specifier = ">=1.0.0,<2" },
+    { name = "python-multipart", marker = "extra == 'server'", specifier = ">=0.0.16" },
     { name = "python-pptx", marker = "extra == 'full'", specifier = ">=1.0.2,<2" },
     { name = "rapidfuzz", specifier = ">=3.8.1,<4" },
     { name = "regex", specifier = ">=2024.4.28" },
     { name = "scikit-learn", specifier = ">=1.6.1,<2" },
     { name = "surya-ocr", specifier = ">=0.24.0,<0.25.0" },
     { name = "tqdm", specifier = ">=4.66.1,<5" },
+    { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32.0" },
     { name = "weasyprint", marker = "extra == 'full'", specifier = ">=63.1,<64" },
 ]
-provides-extras = ["full"]
+provides-extras = ["full", "server"]
 
 [package.metadata.requires-dev]
 dev = [
