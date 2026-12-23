@@ -20,19 +20,18 @@ class CodeProcessor(BaseProcessor):
                 self.format_block(document, block)
 
     def format_block(self, document: Document, block: Code):
-        min_left = 9999  # will contain x- coord of column 0
         total_width = 0
         total_chars = 0
 
         contained_lines = block.contained_blocks(document, (BlockTypes.Line,))
+        min_left = min((line.polygon.bbox[0] for line in contained_lines), default=0)
         for line in contained_lines:
-            min_left = min(line.polygon.bbox[0], min_left)
             total_width += line.polygon.width
             total_chars += len(line.raw_text(document))
 
         avg_char_width = total_width / max(total_chars, 1)
         code_text = ""
-        is_new_line = False
+        is_new_line = True
         for line in contained_lines:
             text = line.raw_text(document)
             if avg_char_width == 0:
