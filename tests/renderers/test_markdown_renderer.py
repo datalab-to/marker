@@ -86,3 +86,68 @@ def test_markdown_renderer_tables(pdf_document):
     renderer = MarkdownRenderer()
     md = renderer(pdf_document).markdown
     assert "54 <i>.45</i> 67<br>89 $x$" in md
+
+
+@pytest.mark.cpu
+@pytest.mark.parametrize(
+    "bad_html",
+    [
+        '<img alt="unterminated attribute quote',
+        "<style>body { color: red;",
+        "<script>var x = 1;",
+        "<!-- unclosed html comment",
+    ],
+)
+def test_markdown_renderer_malformed_block_does_not_truncate_document(bad_html):
+    from marker.schema.blocks import Text
+    from marker.schema.document import Document
+    from marker.schema.groups.page import PageGroup
+    from marker.schema.polygon import PolygonBox
+
+    bbox = PolygonBox.from_bbox([0, 0, 612, 792])
+    page0 = PageGroup(page_id=0, polygon=bbox)
+    b0 = page0.add_block(Text, PolygonBox.from_bbox([10, 10, 200, 40]))
+    b0.html = "<p>Page zero intro</p>"
+    b1 = page0.add_block(Text, PolygonBox.from_bbox([10, 50, 200, 80]))
+    b1.html = bad_html
+    b2 = page0.add_block(Text, PolygonBox.from_bbox([10, 90, 200, 120]))
+    b2.html = "<p>Same page trailing paragraph</p>"
+    page0.structure = [b0.id, b1.id, b2.id]
+
+    page1 = PageGroup(page_id=1, polygon=bbox)
+    b3 = page1.add_block(Text, PolygonBox.from_bbox([10, 10, 200, 40]))
+    b3.html = "<p>Next page content survives</p>"
+    page1.structure = [b3.id]
+
+    doc = Document(filepath="malformed.pdf", pages=[page0, page1])
+    md = MarkdownRenderer()(doc).markdown
+
+    assert "Page zero intro" in md
+    assert "Same page trailing paragraph" in md
+    assert "Next page content survives" in md
+
+
+@pytest.mark.cpu
+def test_markdown_renderer_preserves_pagination_and_cross_page_continuation():
+    from marker.schema.blocks import Text
+    from marker.schema.document import Document
+    from marker.schema.groups.page import PageGroup
+    from marker.schema.polygon import PolygonBox
+
+    bbox = PolygonBox.from_bbox([0, 0, 612, 792])
+    page0 = PageGroup(page_id=0, polygon=bbox)
+    b0 = page0.add_block(Text, PolygonBox.from_bbox([10, 10, 200, 40]))
+    b0.html = '<p class="has-continuation" block-type="Text">hyphen-</p>'
+    page0.structure = [b0.id]
+
+    page1 = PageGroup(page_id=1, polygon=bbox)
+    b1 = page1.add_block(Text, PolygonBox.from_bbox([10, 10, 200, 40]))
+    b1.html = "<p>ated word</p>"
+    page1.structure = [b1.id]
+
+    doc = Document(filepath="continuation.pdf", pages=[page0, page1])
+    assert MarkdownRenderer()(doc).markdown == "hyphenated word"
+
+    paginated = MarkdownRenderer({"paginate_output": True})(doc).markdown
+    assert "\n\n{0}------------------------------------------------\n\n" in paginated
+    assert "\n\n{1}------------------------------------------------\n\n" in paginated

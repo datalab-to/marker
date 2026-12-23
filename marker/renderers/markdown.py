@@ -1,5 +1,6 @@
 import re
 from collections import defaultdict
+from types import SimpleNamespace
 from typing import Annotated, Tuple
 
 import regex
@@ -8,6 +9,7 @@ from markdownify import MarkdownConverter, re_whitespace
 from marker.logger import get_logger
 from pydantic import BaseModel
 
+from marker.renderers import CONTENT_REF_RE
 from marker.renderers.html import HTMLRenderer
 from marker.schema import BlockTypes
 from marker.schema.document import Document
@@ -308,10 +310,81 @@ class MarkdownRenderer(HTMLRenderer):
             html_tables_in_markdown=self.html_tables_in_markdown,
         )
 
+    def _convert_html_fragment(self, md_cls: Markdownify, html: str) -> str:
+        html = self.merge_consecutive_tags(html, "b")
+        html = self.merge_consecutive_tags(html, "i")
+        html = self.merge_consecutive_math(html)
+        return md_cls.convert(html)
+
+    def _render_markdown(self, document: Document, document_output) -> Tuple[str, dict]:
+        md_cls = self.md_cls
+        page_children = document_output.children or []
+        if not page_children or not all(
+            child.id.block_type in self.page_blocks for child in page_children
+        ):
+            full_html, images = self.extract_html(document, document_output)
+            return md_cls.convert(full_html), images
+
+        images = {}
+        parts = []
+        pages_by_id = {str(c.id): c for c in page_children}
+        page_refs = CONTENT_REF_RE.findall(document_output.html)
+        ordered_pages = (
+            [pages_by_id[ref] for ref in page_refs if ref in pages_by_id]
+            if page_refs
+            else list(page_children)
+        )
+
+        for page_output in ordered_pages:
+            if self.paginate_output:
+                parts.append(
+                    "\n\n"
+                    + "{"
+                    + str(page_output.id.page_id)
+                    + "}"
+                    + self.page_separator
+                    + "\n\n"
+                )
+
+            block_children = page_output.children or []
+            if (
+                block_children
+                and CONTENT_REF_RE.sub("", page_output.html).strip() == ""
+            ):
+                blocks_by_id = {str(c.id): c for c in block_children}
+                for ref in CONTENT_REF_RE.findall(page_output.html):
+                    child = blocks_by_id.get(ref)
+                    if child is None:
+                        continue
+                    single = SimpleNamespace(
+                        html=f"<content-ref src='{child.id}'></content-ref>",
+                        children=[child],
+                    )
+                    block_html = self.splice_content_refs(document, single, images)
+                    if not block_html:
+                        continue
+                    block_md = self._convert_html_fragment(md_cls, block_html)
+                    if not block_md.strip() and (
+                        re.sub(r"<[^>]+>", "", block_html).strip()
+                        or re.search(
+                            r"<(?:img|style|script)\b|<!--", block_html, re.IGNORECASE
+                        )
+                    ):
+                        logger.warning(
+                            f"Markdown conversion produced empty output for block {child.id}; "
+                            "malformed HTML may have been dropped."
+                        )
+                    parts.append(block_md)
+            else:
+                page_html = self.splice_content_refs(document, page_output, images)
+                if page_html:
+                    parts.append(self._convert_html_fragment(md_cls, page_html))
+
+        return "".join(parts), images
+
     def __call__(self, document: Document) -> MarkdownOutput:
         document_output = document.render(self.block_config)
-        full_html, images = self.extract_html(document, document_output)
-        markdown = self.md_cls.convert(full_html)
+        markdown, images = self._render_markdown(document, document_output)
         markdown = cleanup_text(markdown)
 
         # Ensure we set the correct blanks for pagination markers
