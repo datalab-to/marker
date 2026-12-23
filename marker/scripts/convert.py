@@ -275,10 +275,7 @@ def convert_cli(
     end_idx = start_idx + chunk_size
     files_to_convert = files[start_idx:end_idx]
 
-    # Limit files converted if needed
-    if kwargs["max_files"]:
-        files_to_convert = files_to_convert[: kwargs["max_files"]]
-
+    max_files = kwargs["max_files"]
     # Pre-filter already-converted files when --skip_existing is set so we
     # don't spin up workers or an inference server for already-finished work.
     skipped_pre = 0
@@ -294,9 +291,14 @@ def convert_cli(
                 skipped_pre += 1
             else:
                 remaining.append(fpath)
+                # Completed documents do not count toward the limit on a resumed run.
+                if len(remaining) == max_files:
+                    break
         if skipped_pre:
             logger.info(f"Skipping {skipped_pre} already-converted file(s).")
         files_to_convert = remaining
+    elif max_files:
+        files_to_convert = files_to_convert[:max_files]
 
     if not files_to_convert:
         logger.info("No files left to convert in this chunk.")
