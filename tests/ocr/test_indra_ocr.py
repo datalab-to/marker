@@ -9,7 +9,12 @@ from marker.builders.ocr import OcrBuilder
 from marker.converters.pdf import PdfConverter
 import marker.models  # noqa: F401 - ensures Surya cache dir redirect in read-only HOME
 from marker.models import create_model_dict
-from marker.ocr.indra import IndraRecognitionPredictor, select_recognition_model
+from marker.ocr.indra import (
+    _CAPTION_RE,
+    _FIGURE_CAPTION_RE,
+    IndraRecognitionPredictor,
+    select_recognition_model,
+)
 from marker.output import text_from_rendered
 from marker.processors.equation import EquationProcessor
 from marker.processors.table import TableProcessor
@@ -143,3 +148,44 @@ def test_pdf_converter_indra_mode_digital_and_forced_ocr():
         tf.flush()
         md_img, _, _ = text_from_rendered(converter(tf.name))
         assert "Indra" in md_img or "Standalone" in md_img
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Table 1: Population of the hamlets",
+        "Figure 2.1: Overview",
+        # Non-English labels (issue #1201): Norwegian, German, French,
+        # Spanish, Portuguese, Italian and Dutch.
+        "Tabell 1: Befolkning i bygdene",
+        "Figur 1: Fjellet sett fra fjorden",
+        "Abbildung 2: Aufbau des Systems",
+        "Tabelle 3: Ergebnisse der Messung",
+        "Tableau 1: Population des hameaux",
+        "Tabla 1: Datos de poblacion",
+        "Tabela 1: Dados da populacao",
+        "Tabella 1: Dati sulla popolazione",
+        "Tabel 1: Gegevens over de dorpen",
+        "Bild 1: Uebersicht der Anlage",
+    ],
+)
+def test_caption_re_matches_multilingual_labels(text):
+    assert _CAPTION_RE.match(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Table of contents: introduction",
+        "Figure shows the growth: yes",
+        "Tabellene viser befolkningen",
+    ],
+)
+def test_caption_re_rejects_prose(text):
+    assert not _CAPTION_RE.match(text)
+
+
+def test_figure_caption_re_matches_non_english_labels():
+    assert _FIGURE_CAPTION_RE.match("Figur 1: Fjellet")
+    assert _FIGURE_CAPTION_RE.match("Abbildung 2: Aufbau")
+    assert not _FIGURE_CAPTION_RE.match("Tabell 1: Befolkning")

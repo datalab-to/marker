@@ -185,12 +185,18 @@ class LayoutBuilder(BaseBuilder):
                 active_pages.append(page)
 
         if active_pages:
-            want_images = not self.disable_ocr and (
-                (self.extract_images and not self.disable_image_extraction)
-                or self.mode == "balanced"
-            )
+            # Finding embedded pictures is not OCR: no_ocr/disable_ocr pages
+            # still need the visual detector when image extraction is on.
+            # Uncovered visual *text* is different - it would need OCR to
+            # become content, so it stays suppressed in no_ocr mode.
+            want_images = (
+                self.extract_images and not self.disable_image_extraction
+            ) or self.mode == "balanced"
             detected = self.indra_model.detect_layout(
-                active_pages, provider, extract_images=want_images
+                active_pages,
+                provider,
+                extract_images=want_images,
+                allow_visual_text=not self.disable_ocr,
             )
             for idx, res in zip(active_indices, detected):
                 results[idx] = res

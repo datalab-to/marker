@@ -30,6 +30,22 @@ _MATH_RE = re.compile(
 )
 _LIST_PREFIX_RE = re.compile(r"^\s*(?:[-*•·▪▸◦‣⁃]|\d+[.)]|[a-zA-Z][.)])\s+")
 
+# Caption labels in the languages marker commonly sees in digital PDFs.
+# The number + punctuation requirement in _CAPTION_RE keeps prose that merely
+# starts with one of these words (e.g. "Table of contents: ...") from matching.
+_FIGURE_LABELS = (
+    r"Figure|Fig\.?|Figur|Figura|Figuur|Abbildung|Abb\.?|Bild|"
+    r"Image|Imagen|Imagem|Immagine|Afbeelding"
+)
+_TABLE_LABELS = (
+    r"Table|Tab\.?|Tabell|Tableau|Tabla|Tabela|Tabella|Tabel|Tabelle"
+)
+_CAPTION_RE = re.compile(
+    rf"^\s*(?:{_FIGURE_LABELS}|{_TABLE_LABELS})\s+(?:\d+|[IVXLC]+)(?:\.\d+)?\s*[.:]\s+\S",
+    re.I,
+)
+_FIGURE_CAPTION_RE = re.compile(rf"^\s*(?:{_FIGURE_LABELS})(?=[\s\d.:])", re.I)
+
 
 def format_inline_html(text: str, join_lines: str = " ") -> str:
     """Convert plain text (with optional $$...$$ or $...$ math) into safe HTML with <math> tags."""
@@ -180,7 +196,11 @@ class IndraRecognitionPredictor:
         return self._engine
 
     def detect_layout(
-        self, pages, provider=None, extract_images: bool = True
+        self,
+        pages,
+        provider=None,
+        extract_images: bool = True,
+        allow_visual_text: bool = True,
     ) -> List[LayoutResult]:
         """Run in-process ONNX layout detection for digital or raster pages using OrderNet + detector."""
         from indra_ocr.layout_post import (
@@ -375,11 +395,7 @@ class IndraRecognitionPredictor:
                         if (
                             lbl == "Text"
                             and len(uniq_lines) <= 12
-                            and re.match(
-                                r"^\s*(?:Figure|Fig\.?|Table|Tab\.?)\s+(?:\d+|[IVXLC]+)(?:\.\d+)?\s*[.:]\s+\S",
-                                blk_text,
-                                re.I,
-                            )
+                            and _CAPTION_RE.match(blk_text)
                         ):
                             lbl = "Caption"
                             raw_lbl = "Caption"
@@ -520,7 +536,7 @@ class IndraRecognitionPredictor:
                     # a single digital stamp, or a raster table/figure embedded on a
                     # digital page) as Text blocks so LineBuilder flags them for OCR.
                     min_uncovered = 2 if len(provider_lines) < 15 else 5
-                    if len(det_boxes) >= min_uncovered:
+                    if allow_visual_text and len(det_boxes) >= min_uncovered:
                         scaled_det = det_boxes[:, :4].astype(np.float32).copy()
                         scaled_det[:, [0, 2]] *= sx
                         scaled_det[:, [1, 3]] *= sy
@@ -584,9 +600,7 @@ class IndraRecognitionPredictor:
                     rb
                     for rb in raw_blocks
                     if rb.get("label") == "Caption"
-                    and re.match(
-                        r"^\s*(?:Figure|Fig\.?)\b", rb.get("text", ""), re.I
-                    )
+                    and _FIGURE_CAPTION_RE.match(rb.get("text", ""))
                 ]
                 for cb in fig_captions:
                     if cb not in raw_blocks:
