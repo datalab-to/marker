@@ -231,8 +231,7 @@ class Markdownify(MarkdownConverter):
         return "\n\n" + table_md + "\n\n"
 
     def convert_a(self, el, text, parent_tags):
-        text = self.escape(text)
-        # Escape brackets and parentheses in text
+        # process_text already escaped literal text. Keep child markup intact.
         text = re.sub(r"([\[\]()])", r"\\\1", text)
         return super().convert_a(el, text, parent_tags)
 
