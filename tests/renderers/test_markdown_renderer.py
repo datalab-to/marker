@@ -86,3 +86,18 @@ def test_markdown_renderer_tables(pdf_document):
     renderer = MarkdownRenderer()
     md = renderer(pdf_document).markdown
     assert "54 <i>.45</i> 67<br>89 $x$" in md
+
+
+@pytest.mark.cpu
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("item_id [2 * $5]", r"item\_id \[2 \* \$5\]"),
+        ("<strong>API</strong> docs", "**API** docs"),
+        ("<code>file_name</code>", "`file_name`"),
+    ],
+)
+def test_markdown_link_label_escaped_once(label, expected):
+    converter = MarkdownRenderer().md_cls
+    md = converter.convert(f'<a href="https://example.org">{label}</a>')
+    assert md == f"[{expected}](https://example.org)"
