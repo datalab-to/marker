@@ -1,5 +1,7 @@
+import base64
 import sys
 import types
+import zipfile
 from io import BytesIO
 from pathlib import Path
 
@@ -93,14 +95,97 @@ def test_extract_epub_html_follows_spine_and_resolves_relative_images(tmp_path):
     assert "Orphan Document" not in html_output
 
     soup = BeautifulSoup(html_output, "html.parser")
+    assert len(soup.find_all("html")) == 1
+    assert len(soup.find_all("body")) == 1
+    assert len(soup.find_all("section")) == 2
+
+    expected_fig1 = (
+        "data:image/png;base64,"
+        + base64.b64encode(_png_bytes((255, 0, 0))).decode("utf-8")
+    )
+    expected_fig2 = (
+        "data:image/png;base64,"
+        + base64.b64encode(_png_bytes((0, 255, 0))).decode("utf-8")
+    )
+
     imgs = soup.find_all("img")
     assert len(imgs) == 2
-    assert all(img["src"].startswith("data:image/png;base64,") for img in imgs)
+    assert imgs[0]["src"] == expected_fig1
+    assert imgs[1]["src"] == expected_fig2
 
     svg_images = soup.find_all("image")
     assert len(svg_images) == 2
-    assert svg_images[0]["xlink:href"].startswith("data:image/png;base64,")
-    assert svg_images[1]["href"].startswith("data:image/png;base64,")
+    assert svg_images[0]["xlink:href"] == expected_fig2
+    assert svg_images[1]["href"] == expected_fig1
+
+
+def test_resolve_image_src_no_parent_strip_fallback_and_handles_special_urls():
+    img_tags = {
+        "a/fig.png": "data:image/png;base64,AAA",
+        "OEBPS/Images/fig2.png": "data:image/png;base64,BBB",
+    }
+    # Missing ../a/fig.png from root chapter must NOT fall back to a/fig.png
+    assert EpubProvider._resolve_image_src("../a/fig.png", "ch1.xhtml", img_tags) is None
+    # Leading '/' resolves against the OPF package root (item.file_name namespace)
+    assert (
+        EpubProvider._resolve_image_src(
+            "/OEBPS/Images/fig2.png", "OEBPS/Text/ch1.xhtml", img_tags
+        )
+        == "data:image/png;base64,BBB"
+    )
+    # External and data URLs are ignored
+    assert (
+        EpubProvider._resolve_image_src(
+            "https://example.com/a.png", "OEBPS/Text/ch1.xhtml", img_tags
+        )
+        is None
+    )
+    assert (
+        EpubProvider._resolve_image_src(
+            "data:image/png;base64,CCC", "OEBPS/Text/ch1.xhtml", img_tags
+        )
+        is None
+    )
+
+
+def test_extract_epub_html_respects_windows_1252_xml_prolog(tmp_path):
+    epub_path = tmp_path / "win1252.epub"
+    raw_win1252 = (
+        b'<?xml version="1.0" encoding="windows-1252"?>'
+        b"<html><body><p>caf\xe9</p></body></html>"
+    )
+    book = epub.EpubBook()
+    book.set_identifier("id-win1252")
+    book.set_title("Encoding Test")
+    book.set_language("fr")
+    ch = epub.EpubHtml(
+        uid="ch1",
+        title="Chapter 1",
+        file_name="OEBPS/ch1.xhtml",
+        content="<html><body><p>placeholder</p></body></html>",
+    )
+    book.add_item(ch)
+    book.add_item(epub.EpubNcx())
+    book.spine = [ch]
+    epub.write_epub(str(epub_path), book)
+
+    # Rewrite the chapter entry in-place because ebooklib's writer re-encodes
+    # EpubHtml.content as UTF-8, losing the raw windows-1252 byte stream.
+    patched_path = tmp_path / "win1252_raw.epub"
+    with zipfile.ZipFile(epub_path, "r") as zin, zipfile.ZipFile(
+        patched_path, "w"
+    ) as zout:
+        for info in zin.infolist():
+            data = raw_win1252 if info.filename.endswith("OEBPS/ch1.xhtml") else zin.read(info.filename)
+            zout.writestr(info, data)
+
+    html_output = EpubProvider._extract_epub_html(str(patched_path))
+    assert "café" in html_output
+    assert "\ufffd" not in html_output
+    soup = BeautifulSoup(html_output, "html.parser")
+    assert len(soup.find_all("html")) == 1
+    assert len(soup.find_all("body")) == 1
+    assert len(soup.find_all("section")) == 1
 
 
 def test_extract_epub_html_falls_back_when_spine_is_empty(tmp_path):

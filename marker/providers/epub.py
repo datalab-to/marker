@@ -1,5 +1,4 @@
 import base64
-import codecs
 import os
 import posixpath
 import tempfile
@@ -89,16 +88,15 @@ class EpubProvider(PdfProvider):
         if not path:
             return None
         if path.startswith("/"):
+            # Leading '/' resolves against the OPF package root (ebooklib's
+            # item.file_name namespace), not the outer ZIP archive root.
             candidate = posixpath.normpath(path.lstrip("/"))
         else:
             chapter_dir = posixpath.dirname(chapter_path.lstrip("/"))
             candidate = posixpath.normpath(
                 posixpath.join(chapter_dir, path)
             ).lstrip("/")
-        if candidate in img_tags:
-            return img_tags[candidate]
-        fallback = path.replace("../", "").lstrip("/")
-        return img_tags.get(fallback)
+        return img_tags.get(candidate)
 
     @classmethod
     def _extract_epub_html(cls, filepath: str) -> str:
@@ -134,14 +132,16 @@ class EpubProvider(PdfProvider):
 
         chapter_parts: list[str] = []
         for item in documents:
-            raw = item.get_content()
-            encoding = (
-                "utf-16"
-                if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
-                else "utf-8-sig"
+            # Prefer raw bytes from item.content when present: ebooklib's
+            # EpubHtml.get_content() re-serializes as UTF-8 and replaces
+            # non-UTF-8 bytes (e.g. windows-1252) with U+FFFD.
+            raw = (
+                item.content
+                if isinstance(getattr(item, "content", None), (bytes, bytearray))
+                and item.content
+                else item.get_content()
             )
-            chapter_html = raw.decode(encoding, errors="replace")
-            soup = BeautifulSoup(chapter_html, "html.parser")
+            soup = BeautifulSoup(raw, "html.parser")
             chapter_path = item.file_name or ""
 
             for img in soup.find_all("img"):
@@ -157,9 +157,16 @@ class EpubProvider(PdfProvider):
                     if resolved is not None:
                         image[attr] = resolved
 
-            chapter_parts.append(str(soup))
+            body_html = (
+                soup.body.decode_contents() if soup.body is not None else str(soup)
+            )
+            chapter_parts.append(f"<section>{body_html}</section>")
 
-        return "".join(chapter_parts)
+        return (
+            "<!DOCTYPE html>"
+            '<html><head><meta charset="utf-8"/></head>'
+            f"<body>{''.join(chapter_parts)}</body></html>"
+        )
 
     def convert_epub_to_pdf(self, filepath):
         from weasyprint import CSS, HTML
