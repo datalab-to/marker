@@ -1,6 +1,8 @@
 import base64
 import os
+import posixpath
 import tempfile
+from urllib.parse import unquote, urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -73,45 +75,104 @@ class EpubProvider(PdfProvider):
     def __del__(self):
         self._cleanup_temp_pdf()
 
-    def convert_epub_to_pdf(self, filepath):
-        from weasyprint import CSS, HTML
+    @staticmethod
+    def _resolve_image_src(
+        src: str, chapter_path: str, img_tags: dict[str, str]
+    ) -> str | None:
+        if not src:
+            return None
+        parsed = urlsplit(src)
+        if parsed.scheme or parsed.netloc:
+            return None
+        path = unquote(parsed.path)
+        if not path:
+            return None
+        if path.startswith("/"):
+            # Leading '/' resolves against the OPF package root (ebooklib's
+            # item.file_name namespace), not the outer ZIP archive root.
+            candidate = posixpath.normpath(path.lstrip("/"))
+        else:
+            chapter_dir = posixpath.dirname(chapter_path.lstrip("/"))
+            candidate = posixpath.normpath(
+                posixpath.join(chapter_dir, path)
+            ).lstrip("/")
+        return img_tags.get(candidate)
+
+    @classmethod
+    def _extract_epub_html(cls, filepath: str) -> str:
         from ebooklib import epub
         import ebooklib
 
         ebook = epub.read_epub(filepath)
 
-        styles = []
-        html_content = ""
-        img_tags = {}
-
+        img_tags: dict[str, str] = {}
         for item in ebook.get_items():
             if item.get_type() == ebooklib.ITEM_IMAGE:
                 img_data = base64.b64encode(item.get_content()).decode("utf-8")
-                img_tags[item.file_name] = f"data:{item.media_type};base64,{img_data}"
-            elif item.get_type() == ebooklib.ITEM_STYLE:
-                styles.append(item.get_content().decode("utf-8"))
+                norm_name = posixpath.normpath(item.file_name.lstrip("/"))
+                img_tags[norm_name] = f"data:{item.media_type};base64,{img_data}"
 
-        for item in ebook.get_items():
-            if item.get_type() == ebooklib.ITEM_DOCUMENT:
-                html_content += item.get_content().decode("utf-8")
+        documents = []
+        seen_ids: set[str] = set()
+        for entry in ebook.spine:
+            item_id = entry[0] if isinstance(entry, tuple) else entry
+            if not isinstance(item_id, str) or item_id in seen_ids:
+                continue
+            seen_ids.add(item_id)
+            item = ebook.get_item_with_id(item_id)
+            if item is not None and item.get_type() == ebooklib.ITEM_DOCUMENT:
+                documents.append(item)
 
-        soup = BeautifulSoup(html_content, "html.parser")
-        for img in soup.find_all("img"):
-            src = img.get("src")
-            if src:
-                normalized_src = src.replace("../", "")
-                if normalized_src in img_tags:
-                    img["src"] = img_tags[normalized_src]
+        if not documents:
+            documents = [
+                item
+                for item in ebook.get_items()
+                if item.get_type() == ebooklib.ITEM_DOCUMENT
+            ]
 
-        for image in soup.find_all("image"):
-            src = image.get("xlink:href")
-            if src:
-                normalized_src = src.replace("../", "")
-                if normalized_src in img_tags:
-                    image["xlink:href"] = img_tags[normalized_src]
+        chapter_parts: list[str] = []
+        for item in documents:
+            # Prefer raw bytes from item.content when present: ebooklib's
+            # EpubHtml.get_content() re-serializes as UTF-8 and replaces
+            # non-UTF-8 bytes (e.g. windows-1252) with U+FFFD.
+            raw = (
+                item.content
+                if isinstance(getattr(item, "content", None), (bytes, bytearray))
+                and item.content
+                else item.get_content()
+            )
+            soup = BeautifulSoup(raw, "html.parser")
+            chapter_path = item.file_name or ""
 
-        html_content = str(soup)
-        full_style = "".join([css])  # + styles)
+            for img in soup.find_all("img"):
+                resolved = cls._resolve_image_src(img.get("src"), chapter_path, img_tags)
+                if resolved is not None:
+                    img["src"] = resolved
+
+            for image in soup.find_all("image"):
+                for attr in ("xlink:href", "href"):
+                    resolved = cls._resolve_image_src(
+                        image.get(attr), chapter_path, img_tags
+                    )
+                    if resolved is not None:
+                        image[attr] = resolved
+
+            body_html = (
+                soup.body.decode_contents() if soup.body is not None else str(soup)
+            )
+            chapter_parts.append(f"<section>{body_html}</section>")
+
+        return (
+            "<!DOCTYPE html>"
+            '<html><head><meta charset="utf-8"/></head>'
+            f"<body>{''.join(chapter_parts)}</body></html>"
+        )
+
+    def convert_epub_to_pdf(self, filepath):
+        from weasyprint import CSS, HTML
+
+        html_content = self._extract_epub_html(filepath)
+        full_style = "".join([css])
 
         # we convert the epub to HTML
         HTML(
