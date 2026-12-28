@@ -27,7 +27,7 @@ permissions: {}
 jobs:
   triage:
     if: ${{ (github.event_name == 'issues' || github.event_name == 'issue_comment') && !github.event.issue.pull_request }}
-    uses: datalab-to/.github/.github/workflows/issue-triage.yml@a47a1b7024f83f40033b7a0ba93fcbfe03180848 # main
+    uses: datalab-to/.github/.github/workflows/issue-triage.yml@2d895ae3ec4d11bc4bce7208790fc94e7f45d419 # main
     permissions:
       issues: write
 
