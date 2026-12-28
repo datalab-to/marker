@@ -2,6 +2,7 @@ import pytest
 from bs4 import BeautifulSoup
 from PIL import Image, ImageDraw
 
+from marker.output import save_output
 from marker.renderers.markdown import MarkdownRenderer
 from marker.schema.blocks import Picture
 from marker.schema.document import Document
@@ -23,7 +24,7 @@ def image_document():
     return Document(filepath="synthetic.pdf", pages=[page])
 
 
-def test_display_width_preserves_extracted_image():
+def test_display_width_preserves_extracted_image(tmp_path):
     document = image_document()
     default = MarkdownRenderer()(document)
     configured = MarkdownRenderer({"markdown_image_width": 480})(document)
@@ -37,6 +38,13 @@ def test_display_width_preserves_extracted_image():
     assert configured.images.keys() == default.images.keys()
     assert configured.images[name].size == image.size == (1200, 800)
     assert configured.images[name].tobytes() == image.tobytes()
+
+    default_dir, configured_dir = tmp_path / "default", tmp_path / "configured"
+    default_dir.mkdir()
+    configured_dir.mkdir()
+    save_output(default, str(default_dir), "document")
+    save_output(configured, str(configured_dir), "document")
+    assert (default_dir / name).read_bytes() == (configured_dir / name).read_bytes()
 
 
 def test_zero_preserves_markdown_links():
