@@ -43,6 +43,10 @@ marker_single document.pdf --output_dir ./output --mode balanced
 # Output formats: markdown (default), json, chunks (for RAG), html
 marker_single document.pdf --output_format chunks --output_dir ./output
 
+# Set Markdown image display width (pixels) without resampling exported images.
+# Requires a viewer that supports HTML images; 0 preserves standard Markdown links.
+marker_single document.pdf --markdown_image_width 480 --output_dir ./output
+
 # Force OCR on all pages & inline math, or strip bad existing OCR text
 marker_single document.pdf --force_ocr --output_dir ./output
 marker_single document.pdf --strip_existing_ocr --output_dir ./output
