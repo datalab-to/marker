@@ -164,6 +164,7 @@ Options:
 - `--strip_existing_ocr`: Remove all existing OCR text in the document and re-OCR with surya.
 - `--redo_inline_math`: If you want the absolute highest quality inline math conversion, use this along with `--use_llm`.
 - `--disable_image_extraction`: Don't extract images from the PDF.  If you also specify `--use_llm`, then images will be replaced with a description.
+- `--markdown_image_width INTEGER`: Use HTML image tags with the specified display width in Markdown output, without changing the extracted image files (default: 0, standard Markdown links).
 - `--keep_headers_footers` (or `--keep_pageheader_in_output` / `--keep_pagefooter_in_output`): Keep running page headers / footers in the output instead of stripping them (they are removed by default).
 - `--keep_server`: Keep the Surya inference server (vLLM / llama.cpp) running after this command exits so subsequent CLI commands reuse it.
 - `--skill` / `--install_skill PATH`: Print the Marker AI coding agent skill (`SKILL.md`) to stdout or install it into a skills directory (e.g. `marker_single --install_skill .agents/skills`).
@@ -319,6 +320,13 @@ Markdown output will include:
 - embedded LaTeX equations (fenced with `$$`)
 - Code is fenced with triple backticks
 - Superscripts for footnotes
+
+To control image display size while preserving the full-resolution exported files, use
+`marker_single document.pdf --markdown_image_width 480`.
+This emits HTML image tags such as `<img src="figure.jpeg" alt="" width="480">` in the
+Markdown instead of `![](figure.jpeg)`. The default remains standard Markdown links.
+This requires a Markdown viewer that permits HTML image tags and width attributes; the
+viewer may apply its own sizing rules. HTML tables already retain their HTML markup.
 
 ## HTML
 

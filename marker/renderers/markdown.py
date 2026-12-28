@@ -1,5 +1,6 @@
 import re
 from collections import defaultdict
+from html import escape
 from typing import Annotated, Tuple
 
 import regex
@@ -70,6 +71,7 @@ class Markdownify(MarkdownConverter):
         inline_math_delimiters,
         block_math_delimiters,
         html_tables_in_markdown,
+        markdown_image_width=0,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -78,6 +80,25 @@ class Markdownify(MarkdownConverter):
         self.inline_math_delimiters = inline_math_delimiters
         self.block_math_delimiters = block_math_delimiters
         self.html_tables_in_markdown = html_tables_in_markdown
+        if type(markdown_image_width) is not int or markdown_image_width < 0:
+            raise ValueError("markdown_image_width must be a non-negative integer")
+        self.markdown_image_width = markdown_image_width
+
+    def convert_img(self, el, text, parent_tags):
+        if not self.markdown_image_width or (
+            "_inline" in parent_tags
+            and el.parent.name not in self.options["keep_inline_images_in"]
+        ):
+            return super().convert_img(el, text, parent_tags)
+
+        src = escape(el.get("src") or "", quote=True)
+        alt = escape(el.get("alt") or "", quote=True)
+        title = el.get("title")
+        title_attr = f' title="{escape(title, quote=True)}"' if title else ""
+        return (
+            f'<img src="{src}" alt="{alt}" width="{self.markdown_image_width}"'
+            f"{title_attr}>"
+        )
 
     def convert_div(self, el, text, parent_tags):
         is_page = el.has_attr("class") and el["class"][0] == "page"
@@ -290,6 +311,11 @@ class MarkdownRenderer(HTMLRenderer):
         bool, "Return tables formatted as HTML, instead of in markdown"
     ] = False
 
+    markdown_image_width: Annotated[
+        int,
+        "Display width of Markdown images in pixels; 0 uses standard Markdown image links.",
+    ] = 0
+
     @property
     def md_cls(self):
         return Markdownify(
@@ -306,6 +332,7 @@ class MarkdownRenderer(HTMLRenderer):
             inline_math_delimiters=self.inline_math_delimiters,
             block_math_delimiters=self.block_math_delimiters,
             html_tables_in_markdown=self.html_tables_in_markdown,
+            markdown_image_width=self.markdown_image_width,
         )
 
     def __call__(self, document: Document) -> MarkdownOutput:
