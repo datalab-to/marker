@@ -2,10 +2,10 @@
 # master: the org limits the runner group to that copy, so a pull request can't change what
 # runs on the GPU machine.
 #   - A push to master runs them.
-#   - A pull request from a branch in this repo (only people with write access can push one)
+#   - A maintainer's pull request from a branch in this repo
 #     starts them automatically: its `dispatch` job starts this file on master for the PR's
 #     head commit.
-#   - A fork's pull request skips them. Someone with write access starts them after reviewing it:
+#   - Fork and Dependabot pull requests skip them. Someone with write access starts them after reviewing it:
 #       gh workflow run gpu.yml -f pr=<number> -f sha=<full head commit you reviewed>
 #     or Actions > GPU tests > Run workflow, on master.
 # A started run refuses a commit that isn't the PR's current head, tests exactly that commit, and
@@ -48,10 +48,13 @@ env:
   VLLM_DTYPE: float16
 
 jobs:
-  # Runs on GitHub's machines, so the runner group's limit doesn't apply. A fork's pull request
-  # skips it, and its read-only token couldn't start a run anyway.
+  # Runs on GitHub's machines, so the runner group's limit doesn't apply. Fork and Dependabot
+  # pull requests have a read-only token and cannot start a run.
   dispatch:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
