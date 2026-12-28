@@ -17,6 +17,7 @@ logger = get_logger()
 _HYPHENS = r"-—¬"
 _HYPHENS_MATCH_RE = regex.compile(rf".*[\p{{Ll}}|\d][{_HYPHENS}]\s?$", regex.DOTALL)
 _HYPHENS_SPLIT_RE = regex.compile(rf"[{_HYPHENS}]\s?$")
+_NUMERIC_DASH_END_RE = regex.compile(r"\d(?:[eE])?[-–—−]\s*$")
 
 
 _C0_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
@@ -95,6 +96,10 @@ class Markdownify(MarkdownConverter):
         if has_continuation:
             block_type = BlockTypes[el["block-type"]]
             if block_type in [BlockTypes.TextInlineMath, BlockTypes.Text]:
+                # A dash after a number or exponent marker may be part of a value,
+                # not a discretionary word-break hyphen. Preserve it.
+                if _NUMERIC_DASH_END_RE.search(text):
+                    return text.rstrip()
                 if _HYPHENS_MATCH_RE.match(text):  # handle hyphenation across pages
                     return _HYPHENS_SPLIT_RE.split(text)[0]
                 return f"{text} "
