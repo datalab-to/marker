@@ -110,7 +110,11 @@ class BaseGeminiService(BaseService):
                     config=config,
                 )
                 output = responses.candidates[0].content.parts[0].text
-                total_tokens = responses.usage_metadata.total_token_count
+                # usage_metadata (and total_token_count within it) are
+                # optional in the SDK schema; a response without them is
+                # still valid and must not be discarded.
+                usage_metadata = getattr(responses, "usage_metadata", None)
+                total_tokens = getattr(usage_metadata, "total_token_count", None) or 0
                 if block:
                     block.update_metadata(
                         llm_tokens_used=total_tokens, llm_request_count=1
