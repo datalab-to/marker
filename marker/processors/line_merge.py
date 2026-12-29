@@ -91,7 +91,7 @@ class LineMergeProcessor(BaseProcessor):
                 merge.append(i)
             else:
                 merges.append(merge)
-                merge = []
+                merge = [i]  # The current line can still merge with the next ones
 
         if merge:
             merges.append(merge)
